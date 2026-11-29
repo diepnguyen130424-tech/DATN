@@ -1061,85 +1061,209 @@ function Header({ page, setPage, search, setSearch, tongSoLuong, taiKhoan, dangX
                     yeuThichCount = 0, moTrangYeuThich,
                     thongBaoVoucher = [], docThongBao = () => {}, xoaThongBao = () => {} }) {
     const [menuMo, setMenuMo] = useState(null);
+    const [menuTaiKhoan, setMenuTaiKhoan] = useState(false);
+    const taiKhoanWrapRef = useRef(null);
     const submitSearch = () => { setPage("products"); setMenuMo(null); };
     const vaiTro = String(taiKhoan?.vaiTro || "").toUpperCase();
-    return (
-        <header className="site-header" onMouseLeave={() => setMenuMo(null)}>
-            <div className="container site-header-inner">
-                <button type="button" className="site-logo" onClick={() => setPage("home")} aria-label="FShop - Trang chủ">
-                    <span className="site-logo-box">F</span>
-                    <span className="site-logo-name">FShop</span>
-                </button>
-                <nav className="site-nav">
-                    <button type="button" className={page === "home" ? "site-nav-link active" : "site-nav-link"} onClick={() => setPage("home")}>Trang chủ</button>
-                    <button type="button" className={page === "products" ? "site-nav-link active" : "site-nav-link"} onClick={() => setPage("products")}>Sản phẩm</button>
-                    <button type="button" className={menuMo === "danhmuc" ? "site-nav-link active" : "site-nav-link"} onClick={() => setMenuMo(menuMo === "danhmuc" ? null : "danhmuc")}>Danh mục <span className="nav-chevron">⌄</span></button>
-                    <button type="button" className={menuMo === "thuonghieu" ? "site-nav-link active" : "site-nav-link"} onClick={() => setMenuMo(menuMo === "thuonghieu" ? null : "thuonghieu")}>Thương hiệu</button>
-                    <button type="button" className={page === "khuyen-mai" ? "site-nav-link active" : "site-nav-link"} onClick={() => setPage("khuyen-mai")}>Khuyến mãi</button>
-                    <button type="button" className={page === "contact" ? "site-nav-link active" : "site-nav-link"} onClick={() => { setMenuMo(null); setPage("contact"); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Liên hệ</button>
-                </nav>
-                <form className="site-search" onSubmit={(e) => { e.preventDefault(); submitSearch(); }}>
-                    <input type="text" placeholder="Tìm kiếm sản phẩm, thương hiệu, danh mục..." value={search} onChange={(e) => setSearch(e.target.value)} />
-                    <button type="submit" aria-label="Tìm kiếm">⌕</button>
-                </form>
-                <div className="site-actions">
-                    {vaiTro === "QUAN_TRI" && <button type="button" className="site-action admin" onClick={() => setPage("admin")}>Admin</button>}
-                    {(vaiTro === "NHAN_VIEN" || vaiTro === "NHÂN_VIÊN") && <button type="button" className="site-action admin" onClick={() => setPage("employee")}>Nhân viên</button>}
-                    {!taiKhoan ? (<>
-                        <button type="button" className="site-action login" onClick={() => setPage("login")}>Đăng nhập</button>
-                        <button type="button" className="site-action register" onClick={() => setPage("register")}>Đăng ký</button>
-                    </>) : (<>
-                        <div className="site-user">
-                            <span className="site-user-icon">♙</span>
-                            <span><small>Tài khoản</small><strong>{taiKhoan.tenDangNhap}</strong></span>
-                        </div>
-                        <button type="button" className="site-action logout" onClick={dangXuat}>Đăng xuất</button>
-                    </>)}
-                    {vaiTro === "KHACH_HANG" && (
-                        <ThongBaoVoucher list={thongBaoVoucher} onRead={docThongBao} onClear={xoaThongBao} />
-                    )}
-                    <button type="button" className={`site-action mini-action favorite-header-action ${page === "favorites" ? "active" : ""}`} onClick={moTrangYeuThich}>
-                        <span className="mini-icon">
-                            {yeuThichCount > 0 ? "♥" : "♡"}
-                            {yeuThichCount > 0 && <b className="favorite-header-count">{yeuThichCount}</b>}
-                        </span>
-                        <span><small>Yêu thích</small><strong>{yeuThichCount} sản phẩm</strong></span>
-                    </button>
-                    {vaiTro === "KHACH_HANG" && (
-                        <button
-                            type="button"
-                            className={`site-action mini-action order-action ${
-                                page === "orders" ? "active" : ""
-                            }`}
-                            onClick={() => setPage("orders")}
-                        >
-                            <span className="mini-icon">📦</span>
-                            <span>
-            <small>Đơn hàng</small>
-            <strong>Trạng thái</strong>
-        </span>
-                        </button>
-                    )}
 
-                    <button type="button" className="site-action mini-action cart-action" onClick={() => setPage("cart")}>
-                        <span className="mini-icon cart-mini-icon">🛒{tongSoLuong > 0 && <b>{tongSoLuong}</b>}</span>
-                        <span><small>Giỏ hàng</small><strong>{tongSoLuong} sản phẩm</strong></span>
+    // Đóng dropdown tài khoản khi bấm ra ngoài
+    useEffect(() => {
+        if (!menuTaiKhoan) return undefined;
+        const ngoai = (e) => {
+            if (taiKhoanWrapRef.current?.contains(e.target)) return;
+            setMenuTaiKhoan(false);
+        };
+        document.addEventListener("mousedown", ngoai);
+        return () => document.removeEventListener("mousedown", ngoai);
+    }, [menuTaiKhoan]);
+
+    const handleDangXuat = () => {
+        setMenuTaiKhoan(false);
+        dangXuat();
+    };
+
+    // Style chung cho các nút Menu
+    const navBtnStyle = (isActive) => ({
+        color: isActive ? "#fff" : "#ccc",
+        background: "transparent",
+        border: "none",
+        cursor: "pointer",
+        fontWeight: "600",
+        fontSize: "14px",
+        whiteSpace: "nowrap",
+        padding: "8px 0"
+    });
+
+    return (
+        <header className="site-header" style={{ background: "#1a1a1a", width: "100%", position: "relative", zIndex: 100 }}>
+            {/* Tăng padding 2 bên lên 24px, dùng nowrap để ép 1 dòng */}
+            <div style={{ display: "flex", flexWrap: "nowrap", alignItems: "center", justifyContent: "space-between", gap: "10px", width: "100%", maxWidth: "1400px", padding: "12px 24px", boxSizing: "border-box", margin: "0 auto" }}>
+
+                {/* BÊN TRÁI: Logo + Menu (Thu hẹp gap) */}
+                <div style={{ display: "flex", alignItems: "center", gap: "16px", flexShrink: 0 }}>
+                    <button type="button" onClick={() => setPage("home")} style={{ display: "flex", alignItems: "center", gap: "8px", background: "transparent", border: "none", cursor: "pointer", padding: 0 }}>
+                        <span style={{ background: "#dc2626", color: "#fff", width: "36px", height: "36px", display: "flex", alignItems: "center", justifyContent: "center", borderRadius: "8px", fontWeight: "bold", fontSize: "20px" }}>F</span>
+                        <span style={{ color: "#fff", fontSize: "22px", fontWeight: "bold" }}>FShop</span>
                     </button>
+
+                    <nav style={{ display: "flex", alignItems: "center", gap: "16px" }}>
+                        <button type="button" style={navBtnStyle(page === "home")} onClick={() => setPage("home")}>Trang chủ</button>
+                        <button type="button" style={navBtnStyle(page === "products")} onClick={() => setPage("products")}>Sản phẩm</button>
+                        <button type="button" style={navBtnStyle(menuMo === "danhmuc")} onClick={() => setMenuMo(menuMo === "danhmuc" ? null : "danhmuc")}>Danh mục ⌄</button>
+                        <button type="button" style={navBtnStyle(menuMo === "thuonghieu")} onClick={() => setMenuMo(menuMo === "thuonghieu" ? null : "thuonghieu")}>Thương hiệu</button>
+                        <button type="button" style={navBtnStyle(page === "khuyen-mai")} onClick={() => setPage("khuyen-mai")}>Khuyến mãi</button>
+                        <button type="button" style={navBtnStyle(page === "contact")} onClick={() => { setMenuMo(null); setPage("contact"); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Liên hệ</button>
+                    </nav>
+                </div>
+
+                {/* Ở GIỮA: Thanh tìm kiếm (Thu nhỏ maxWidth lại) */}
+                <div style={{ flex: "1 1 auto", display: "flex", justifyContent: "center", maxWidth: "320px", margin: "0 12px" }}>
+                    <form onSubmit={(e) => { e.preventDefault(); submitSearch(); }}
+                          style={{
+                              display: "flex", width: "100%", margin: 0, padding: "3px",
+                              background: "#fff", borderRadius: "8px",
+                              height: "38px", boxSizing: "border-box", alignItems: "center",
+                              border: "1px solid #e5e7eb"
+                          }}>
+                        <input
+                            type="text"
+                            placeholder="Tìm kiếm sản phẩm..."
+                            value={search}
+                            onChange={(e) => setSearch(e.target.value)}
+                            style={{
+                                flex: 1, minWidth: 0, border: "none", outline: "none",
+                                background: "transparent", padding: "0 10px",
+                                fontSize: "13px", color: "#333", height: "100%"
+                            }}
+                        />
+                        <button
+                            type="submit"
+                            style={{
+                                width: "44px", height: "100%", background: "#dc2626",
+                                border: "none", borderRadius: "6px", color: "#fff",
+                                cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0
+                            }}
+                        >
+                            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                                <circle cx="11" cy="11" r="8"></circle>
+                                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                            </svg>
+                        </button>
+                    </form>
+                </div>
+
+                {/* BÊN PHẢI: Các Icon (Thu hẹp gap để không bị tràn) */}
+                <div style={{ display: "flex", alignItems: "center", gap: "14px", flexShrink: 0 }}>
+                    {vaiTro === "QUAN_TRI" && <button type="button" style={{ background: "#dc2626", color: "#fff", border: "none", padding: "6px 10px", borderRadius: "6px", cursor: "pointer", whiteSpace: "nowrap", fontSize: "13px", fontWeight: "600" }} onClick={() => setPage("admin")}>Admin</button>}
+                    {(vaiTro === "NHAN_VIEN" || vaiTro === "NHÂN_VIÊN") && <button type="button" style={{ background: "#dc2626", color: "#fff", border: "none", padding: "6px 10px", borderRadius: "6px", cursor: "pointer", whiteSpace: "nowrap", fontSize: "13px", fontWeight: "600" }} onClick={() => setPage("employee")}>Nhân viên</button>}
+
+                    {!taiKhoan && (<>
+                        <button type="button" style={{ background: "transparent", color: "#fff", border: "1px solid #fff", padding: "6px 10px", borderRadius: "6px", cursor: "pointer", whiteSpace: "nowrap", fontSize: "13px" }} onClick={() => setPage("login")}>Đăng nhập</button>
+                        <button type="button" style={{ background: "#fff", color: "#000", border: "1px solid #fff", padding: "6px 10px", borderRadius: "6px", cursor: "pointer", whiteSpace: "nowrap", fontSize: "13px", fontWeight: "600" }} onClick={() => setPage("register")}>Đăng ký</button>
+                    </>)}
+
+                    {taiKhoan && (
+                        <>
+                            {/* Yêu thích */}
+                            <button type="button" onClick={moTrangYeuThich} style={{ background: "transparent", color: "#fff", border: "none", cursor: "pointer", display: "flex", alignItems: "center", gap: "5px", whiteSpace: "nowrap", padding: 0 }}>
+                                <span style={{ fontSize: "18px", position: "relative", lineHeight: 1 }}>
+                                    {yeuThichCount > 0 ? "♥" : "♡"}
+                                    {yeuThichCount > 0 && <b style={{ position: "absolute", top: "-4px", right: "-6px", background: "#dc2626", color: "#fff", fontSize: "9px", padding: "1px 3px", borderRadius: "10px" }}>{yeuThichCount}</b>}
+                                </span>
+                                <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", lineHeight: "1.1" }}>
+                                    <small style={{ fontSize: "10px", color: "#999" }}>Yêu thích</small>
+                                    <strong style={{ fontSize: "12px" }}>{yeuThichCount} SP</strong>
+                                </div>
+                            </button>
+
+                            {/* Đơn hàng */}
+                            {vaiTro === "KHACH_HANG" && (
+                                <button type="button" onClick={() => setPage("orders")} style={{ background: "transparent", color: "#fff", border: "none", cursor: "pointer", display: "flex", alignItems: "center", gap: "5px", whiteSpace: "nowrap", padding: 0 }}>
+                                    <span style={{ fontSize: "18px", lineHeight: 1 }}>📦</span>
+                                    <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", lineHeight: "1.1" }}>
+                                        <small style={{ fontSize: "10px", color: "#999" }}>Đơn hàng</small>
+                                        <strong style={{ fontSize: "12px" }}>Trạng thái</strong>
+                                    </div>
+                                </button>
+                            )}
+
+                            {/* Thông báo voucher */}
+                            {vaiTro === "KHACH_HANG" && (
+                                <div style={{ color: "#fff" }}>
+                                    <ThongBaoVoucher list={thongBaoVoucher} onRead={docThongBao} onClear={xoaThongBao} />
+                                </div>
+                            )}
+
+                            {/* Tài khoản */}
+                            <div ref={taiKhoanWrapRef} style={{ position: "relative", display: "inline-flex" }}>
+                                <button
+                                    type="button"
+                                    onClick={() => setMenuTaiKhoan(v => !v)}
+                                    style={{ background: "transparent", color: "#fff", border: "none", cursor: "pointer", display: "flex", alignItems: "center", gap: "5px", whiteSpace: "nowrap", padding: 0 }}
+                                >
+                                    <span style={{ fontSize: "18px", lineHeight: 1 }}>♙</span>
+                                    <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", lineHeight: "1.1" }}>
+                                        <small style={{ fontSize: "10px", color: "#999" }}>Tài khoản</small>
+                                        <strong style={{ fontSize: "12px", maxWidth: "60px", overflow: "hidden", textOverflow: "ellipsis" }}>{taiKhoan.tenDangNhap}</strong>
+                                    </div>
+                                </button>
+                                {menuTaiKhoan && (
+                                    <div style={{
+                                        position: "absolute", top: "calc(100% + 8px)", right: 0,
+                                        minWidth: 220, background: "#fff",
+                                        border: "1px solid #eee", borderRadius: 12,
+                                        boxShadow: "0 12px 40px rgba(0,0,0,.18)",
+                                        zIndex: 10002, overflow: "hidden", color: "#333"
+                                    }}>
+                                        <div style={{ padding: "12px 14px", borderBottom: "1px solid #f0f0f0" }}>
+                                            <div style={{ fontSize: 11, color: "#999", textTransform: "uppercase", letterSpacing: 0.5 }}>Đăng nhập với</div>
+                                            <div style={{ fontSize: 14, fontWeight: 700, color: "#222", marginTop: 3, overflowWrap: "anywhere" }}>{taiKhoan.tenDangNhap}</div>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={handleDangXuat}
+                                            style={{
+                                                display: "flex", alignItems: "center", gap: 8,
+                                                width: "100%", padding: "12px 14px",
+                                                border: 0, background: "#fff", textAlign: "left", cursor: "pointer",
+                                                color: "#c0392b", fontSize: 14, fontWeight: 600,
+                                            }}
+                                        >
+                                            <span style={{ fontSize: 16 }}>⏻</span> Đăng xuất
+                                        </button>
+                                    </div>
+                                )}
+                            </div>
+
+                            {/* Giỏ hàng */}
+                            <button type="button" onClick={() => setPage("cart")} style={{ background: "transparent", color: "#fff", border: "none", cursor: "pointer", display: "flex", alignItems: "center", gap: "5px", whiteSpace: "nowrap", padding: 0 }}>
+                                <span style={{ fontSize: "18px", position: "relative", lineHeight: 1 }}>
+                                    🛒
+                                    {tongSoLuong > 0 && <b style={{ position: "absolute", top: "-4px", right: "-6px", background: "#dc2626", color: "#fff", fontSize: "9px", padding: "1px 3px", borderRadius: "10px" }}>{tongSoLuong}</b>}
+                                </span>
+                                <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", lineHeight: "1.1" }}>
+                                    <small style={{ fontSize: "10px", color: "#999" }}>Giỏ hàng</small>
+                                    <strong style={{ fontSize: "12px" }}>{tongSoLuong} SP</strong>
+                                </div>
+                            </button>
+                        </>
+                    )}
                 </div>
             </div>
+
             {menuMo && (
-                <div className="site-mega-menu">
-                    <div className="container">
+                <div className="site-mega-menu" style={{ position: "absolute", top: "100%", left: 0, right: 0, background: "#fff", zIndex: 999, boxShadow: "0 10px 20px rgba(0,0,0,0.1)" }}>
+                    <div className="container" style={{ maxWidth: "1400px", margin: "0 auto", padding: "20px" }}>
                         {menuMo === "thuonghieu" && (thuongHieuList.length === 0 ? (
                             <p className="mega-empty">Chưa có thương hiệu nào.</p>
                         ) : (
-                            <div className="mega-grid mega-brand-grid">
+                            <div className="mega-grid mega-brand-grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(120px, 1fr))", gap: "20px" }}>
                                 {thuongHieuList.map((th) => {
                                     const tenHT = String(th.tenThuongHieu || "").trim().toLowerCase() === "post" ? "Adidas" : th.tenThuongHieu;
                                     return (
                                         <button type="button" key={th.id} className="mega-brand" title={tenHT}
                                                 onClick={() => { setMenuMo(null); chonThuongHieu(String(th.tenThuongHieu || "").trim().toLowerCase() === "post" ? "adidas" : th.tenThuongHieu); }}>
-                                            {th.hinhAnh ? <img src={anhUrl(th.hinhAnh)} alt={tenHT} /> : <span className="mega-brand-text">{tenHT}</span>}
+                                            {th.hinhAnh ? <img src={anhUrl(th.hinhAnh)} alt={tenHT} style={{ width: "100%", objectFit: "contain" }} /> : <span className="mega-brand-text">{tenHT}</span>}
                                         </button>
                                     );
                                 })}
@@ -1148,10 +1272,10 @@ function Header({ page, setPage, search, setSearch, tongSoLuong, taiKhoan, dangX
                         {menuMo === "danhmuc" && (danhMucList.length === 0 ? (
                             <p className="mega-empty">Chưa có danh mục nào.</p>
                         ) : (
-                            <div className="mega-grid mega-category-grid">
+                            <div className="mega-grid mega-category-grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: "20px" }}>
                                 {danhMucList.map((dm) => (
                                     <button type="button" key={dm.id} className="mega-category" onClick={() => { setMenuMo(null); chonDanhMuc(dm.tenDanhMuc); }}>
-                                        <span className="mega-category-img">{dm.hinhAnh ? <img src={anhUrl(dm.hinhAnh)} alt={dm.tenDanhMuc} /> : <span>▤</span>}</span>
+                                        <span className="mega-category-img">{dm.hinhAnh ? <img src={anhUrl(dm.hinhAnh)} alt={dm.tenDanhMuc} style={{ width: "100%", objectFit: "contain" }} /> : <span>▤</span>}</span>
                                         <span className="mega-category-name">{dm.tenDanhMuc}</span>
                                     </button>
                                 ))}
@@ -1163,7 +1287,6 @@ function Header({ page, setPage, search, setSearch, tongSoLuong, taiKhoan, dangX
         </header>
     );
 }
-
 function Home({ sanPhams, loading, xemSanPham, themVaoGio, setPage,
                   thuongHieuList = [], danhMucList = [], chonThuongHieu, chonDanhMuc,
                   yeuThichIds = [], toggleYeuThich = () => {}, khuyenMaiActive = null }) {
