@@ -32,6 +32,22 @@ function writeDashboardCache(key, data) {
     try { sessionStorage.setItem(`fshop:dashboard:${key}`, JSON.stringify({ time: Date.now(), data })); }
     catch (error) { console.warn("Không thể lưu cache dashboard:", error); }
 }
+// Cache danh sách để sau F5 có thể hiển thị ngay, đồng thời vẫn đồng bộ dữ liệu mới từ API.
+function readAdminSessionCache(key) {
+    try {
+        const raw = sessionStorage.getItem(`fshop:admin:${key}`);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        return parsed && Object.prototype.hasOwnProperty.call(parsed, "data") ? parsed.data : null;
+    } catch { return null; }
+}
+function writeAdminSessionCache(key, data) {
+    try {
+        sessionStorage.setItem(`fshop:admin:${key}`, JSON.stringify({ time: Date.now(), data }));
+    } catch (error) {
+        console.warn(`Không thể lưu cache ${key}:`, error);
+    }
+}
 const adminDataCache = {
     hoaDons: null,
     hoaDonsPromise: null,
@@ -47,7 +63,7 @@ async function getHoaDons(force = false) {
     if (!force && adminDataCache.hoaDonsPromise) {
         return adminDataCache.hoaDonsPromise;
     }
-    const promise = fetch(`${API}/hoa-don`)
+    const promise = fetch(`${API}/hoa-don/admin/danh-sach`)
         .then(async (response) => {
             const text = await response.text();
             let data;
@@ -70,6 +86,7 @@ async function getHoaDons(force = false) {
                 return ngayB - ngayA;
             });
             adminDataCache.hoaDons = danhSach;
+            writeAdminSessionCache("hoa-dons", danhSach);
             return danhSach;
         })
         .finally(() => {
@@ -159,6 +176,23 @@ const menuItems = [
     { id: "khach-hang", icon: "◎", label: "Khách hàng" },
     { id: "nhan-vien", icon: "♙", label: "Nhân viên" },
 ];
+
+// Đọc chức năng quản trị từ URL để giữ đúng trang khi nhấn F5 / mở link trực tiếp.
+const ADMIN_MENU_IDS = new Set([
+    ...menuItems.flatMap((item) => item.children
+        ? item.children.map((child) => child.id)
+        : [item.id]),
+    "cai-dat",
+]);
+
+function layMenuTuUrl() {
+    if (typeof window === "undefined") return "dashboard";
+    const path = window.location.pathname.replace(/\/+$/, "");
+    const prefix = "/admin/";
+    if (!path.startsWith(prefix)) return "dashboard";
+    const menuId = decodeURIComponent(path.slice(prefix.length).split("/")[0] || "");
+    return ADMIN_MENU_IDS.has(menuId) ? menuId : "dashboard";
+}
 
 /* ⭐ DANH SÁCH TẤT CẢ TRẠNG THÁI HÓA ĐƠN (dùng cho dropdown filter) */
 const TRANG_THAI_HOA_DON = [
@@ -960,8 +994,9 @@ function DashboardContent({ eyebrow = "FSHOP ADMIN" }) {
 }
 
 function HoaDonContent({ taiKhoan }) {
-    const [hoaDons, setHoaDons] = useState([]);
-    const [loading, setLoading] = useState(true);
+    const cachedHoaDons = readAdminSessionCache("hoa-dons");
+    const [hoaDons, setHoaDons] = useState(() => Array.isArray(cachedHoaDons) ? cachedHoaDons : []);
+    const [loading, setLoading] = useState(() => !Array.isArray(cachedHoaDons));
     const [error, setError] = useState("");
     const [search, setSearch] = useState("");
     const [filterTrangThai, setFilterTrangThai] = useState("");
@@ -984,16 +1019,16 @@ function HoaDonContent({ taiKhoan }) {
     };
     const taiHoaDon = async (force = false) => {
         try {
-            // Nếu đã có cache thì hiện ngay, không hiện màn hình loading.
-            if (!force && adminDataCache.hoaDons) {
-                setHoaDons(adminDataCache.hoaDons);
+            // Hien cache ngay sau F5; dong thoi tai ngam danh sach moi tu backend.
+            const cached = readAdminSessionCache("hoa-dons");
+            if (Array.isArray(cached)) {
+                setHoaDons(cached);
                 setLoading(false);
-                setError("");
-                return;
+            } else if (force) {
+                setLoading(true);
             }
-            setLoading(true);
             setError("");
-            const danhSach = await getHoaDons(force);
+            const danhSach = await getHoaDons(true);
             setHoaDons(danhSach);
         }
         catch (err) {
@@ -1434,8 +1469,8 @@ function HoaDonContent({ taiKhoan }) {
                                     {ttHienTai === "HOAN_HANG"
                                         ? "↩️ Khách không nhận hàng — đã hoàn kho, không thể thay đổi"
                                         : laHuy
-                                        ? "❌ Hóa đơn đã bị hủy — không thể thay đổi"
-                                        : "✅ Hóa đơn đã hoàn tất — không thể thay đổi"}
+                                            ? "❌ Hóa đơn đã bị hủy — không thể thay đổi"
+                                            : "✅ Hóa đơn đã hoàn tất — không thể thay đổi"}
                                 </div>
                             );
                         }
@@ -1596,61 +1631,64 @@ function HoaDonContent({ taiKhoan }) {
     </div>);
 }
 function ThanhToanContent({ taiKhoan }) {
-    const [hoaDons, setHoaDons] = useState([]);
-    const [thanhToans, setThanhToans] = useState({});
-    const [loading, setLoading] = useState(true);
+    const cachedHoaDons = readAdminSessionCache("hoa-dons");
+    const cachedThanhToans = readAdminSessionCache("thanh-toans");
+    const [hoaDons, setHoaDons] = useState(() => Array.isArray(cachedHoaDons) ? cachedHoaDons : []);
+    const [thanhToans, setThanhToans] = useState(() => cachedThanhToans && typeof cachedThanhToans === "object" ? cachedThanhToans : {});
+    const [loading, setLoading] = useState(() => !Array.isArray(cachedHoaDons));
     const [error, setError] = useState("");
     const [search, setSearch] = useState("");
     const [filterTrangThai, setFilterTrangThai] = useState("");
     const [currentPage, setCurrentPage] = useState(1);
     const itemsPerPage = 5;
-    const taiThanhToanNen = async (danhSach, force = false) => {
-        // Tải từng payment ở nền. Bảng hóa đơn không phải chờ tất cả payment.
-        danhSach.forEach((hoaDon) => {
-            getThanhToanByHoaDonId(hoaDon.id, force)
-                .then((payment) => {
-                    if (!payment)
-                        return;
-                    setThanhToans((old) => ({
-                        ...old,
-                        [hoaDon.id]: payment
-                    }));
-                })
-                .catch((err) => {
-                    console.error(`Lỗi tải thanh toán hóa đơn ${hoaDon.id}:`, err);
-                });
-        });
-    };
-    const taiThanhToan = async (force = false) => {
-        try {
-            if (!force && adminDataCache.hoaDons) {
-                const danhSach = adminDataCache.hoaDons;
-                setHoaDons(danhSach);
-                setLoading(false);
-                setError("");
-                // Không await.
-                taiThanhToanNen(danhSach);
-                return;
+
+    // Lay tat ca thanh toan bang mot truy van DTO gon, khong tai ca entity HoaDon.
+    const taiThanhToanNen = async () => {
+        const response = await fetch(`${API}/hoa-don/thanh-toan/danh-sach`);
+        if (!response.ok) throw new Error("Không thể tải danh sách thanh toán");
+        const data = await response.json();
+        const map = {};
+        (Array.isArray(data) ? data : []).forEach((payment) => {
+            const hoaDonId = payment?.hoaDonId;
+            if (hoaDonId != null && !map[hoaDonId]) {
+                map[hoaDonId] = { ...payment, hoaDon: { id: hoaDonId } };
             }
-            setLoading(true);
+        });
+        setThanhToans(map);
+        writeAdminSessionCache("thanh-toans", map);
+        adminDataCache.thanhToans = map;
+    };
+
+    const taiThanhToan = async () => {
+        try {
+            const cachedInvoices = readAdminSessionCache("hoa-dons");
+            const cachedPayments = readAdminSessionCache("thanh-toans");
+            if (Array.isArray(cachedInvoices)) {
+                setHoaDons(cachedInvoices);
+                setLoading(false);
+            }
+            if (cachedPayments && typeof cachedPayments === "object") {
+                setThanhToans(cachedPayments);
+            }
             setError("");
-            const danhSach = await getHoaDons(force);
+            // Tai hoa don va thanh toan song song; cache van hien ngay trong luc cho.
+            const [danhSach] = await Promise.all([
+                getHoaDons(true),
+                taiThanhToanNen(),
+            ]);
             setHoaDons(danhSach);
             setLoading(false);
-            // Hiện bảng ngay sau khi có hóa đơn.
-            // Payment tiếp tục cập nhật nền.
-            taiThanhToanNen(danhSach, force);
         }
         catch (err) {
             console.error("Lỗi tải thanh toán:", err);
-            setError(err.message ||
-                "Không thể kết nối tới máy chủ");
-            setHoaDons([]);
+            if (!Array.isArray(readAdminSessionCache("hoa-dons"))) {
+                setError(err.message || "Không thể kết nối tới máy chủ");
+                setHoaDons([]);
+            }
             setLoading(false);
         }
     };
     useEffect(() => {
-        // eslint-disable-next-line react-hooks/set-state-in-effect
         taiThanhToan();
     }, []);
     const xacNhanThanhToan = async (hoaDon, thanhToan) => {
@@ -1712,17 +1750,26 @@ function ThanhToanContent({ taiKhoan }) {
                     "Không thể cập nhật trạng thái hóa đơn");
             }
             // Cập nhật ngay trên giao diện, không tải lại toàn bộ danh sách.
-            setThanhToans((prev) => ({
-                ...prev,
-                [hoaDon.id]: {
-                    ...prev[hoaDon.id],
-                    ...thanhToan,
-                    trangThai: "DA_THANH_TOAN",
-                },
-            }));
-            setHoaDons((prev) => prev.map((item) => item.id === hoaDon.id
-                ? { ...item, trangThai: "DA_THANH_TOAN" }
-                : item));
+            setThanhToans((prev) => {
+                const next = {
+                    ...prev,
+                    [hoaDon.id]: {
+                        ...prev[hoaDon.id],
+                        ...thanhToan,
+                        trangThai: "DA_THANH_TOAN",
+                    },
+                };
+                writeAdminSessionCache("thanh-toans", next);
+                return next;
+            });
+            setHoaDons((prev) => {
+                const next = prev.map((item) => item.id === hoaDon.id
+                    ? { ...item, trangThai: "DA_THANH_TOAN" }
+                    : item);
+                writeAdminSessionCache("hoa-dons", next);
+                adminDataCache.hoaDons = next;
+                return next;
+            });
             alert("Đã xác nhận thanh toán thành công.");
         }
         catch (err) {
@@ -4665,9 +4712,12 @@ export function BanHangTaiQuayContent() {
 }
 
 export default function AdminDashboard({ dangXuat, taiKhoan, }) {
-    const [activeMenu, setActiveMenu] = useState("dashboard");
-    // ⭐ State quản lý đóng/mở menu con (Mặc định là đóng)
-    const [isProductMenuOpen, setIsProductMenuOpen] = useState(false);
+    // Khôi phục đúng màn hình từ URL, thay vì luôn quay về Tổng quan khi F5.
+    const [activeMenu, setActiveMenu] = useState(() => layMenuTuUrl());
+    // ⭐ State quản lý đóng/mở menu con
+    const [isProductMenuOpen, setIsProductMenuOpen] = useState(() =>
+        ["san-pham", "thuong-hieu", "kich-co", "mau-sac"].includes(layMenuTuUrl())
+    );
     // ⭐ Thu gọn / mở rộng sidebar (nhớ lựa chọn lần sau; màn hình hẹp mặc định thu gọn)
     const [sidebarThuGon, setSidebarThuGon] = useState(() => {
         try {
@@ -4680,7 +4730,37 @@ export default function AdminDashboard({ dangXuat, taiKhoan, }) {
         setSidebarThuGon(giaTri);
         try { localStorage.setItem("fshop:admin-sidebar-collapsed", giaTri ? "1" : "0"); } catch { /* bỏ qua */ }
     };
-    const chonMenu = (menuId) => setActiveMenu(menuId);
+    const chonMenu = (menuId) => {
+        if (!ADMIN_MENU_IDS.has(menuId)) return;
+        setActiveMenu(menuId);
+        if (["san-pham", "thuong-hieu", "kich-co", "mau-sac"].includes(menuId)) {
+            setIsProductMenuOpen(true);
+        }
+        const nextUrl = `/admin/${encodeURIComponent(menuId)}`;
+        if (window.location.pathname !== nextUrl) {
+            window.history.pushState({ adminMenu: menuId }, "", nextUrl);
+        }
+    };
+
+    // Đồng bộ khi người dùng dùng nút Back/Forward của trình duyệt.
+    useEffect(() => {
+        const dongBoMenuTheoUrl = () => {
+            const menuId = layMenuTuUrl();
+            setActiveMenu(menuId);
+            if (["san-pham", "thuong-hieu", "kich-co", "mau-sac"].includes(menuId)) {
+                setIsProductMenuOpen(true);
+            }
+        };
+
+        // Chuẩn hóa URL cũ (/ hoặc /admin) thành URL Tổng quan.
+        if (!window.location.pathname.startsWith("/admin/") || !ADMIN_MENU_IDS.has(layMenuTuUrl())) {
+            window.history.replaceState({ adminMenu: "dashboard" }, "", "/admin/dashboard");
+        }
+
+        window.addEventListener("popstate", dongBoMenuTheoUrl);
+        return () => window.removeEventListener("popstate", dongBoMenuTheoUrl);
+    }, []);
+
     const activeLabel =
         activeMenu === "cai-dat"
             ? "Cài đặt"
@@ -4755,7 +4835,7 @@ export default function AdminDashboard({ dangXuat, taiKhoan, }) {
                                                 key={child.id}
                                                 type="button"
                                                 className={activeMenu === child.id ? "active" : ""}
-                                                onClick={() => setActiveMenu(child.id)}
+                                                onClick={() => chonMenu(child.id)}
                                                 style={{
                                                     minHeight: 32,
                                                     padding: "0 12px",
@@ -4777,7 +4857,7 @@ export default function AdminDashboard({ dangXuat, taiKhoan, }) {
 
                     // Các menu bình thường khác (Tổng quan, Bán hàng, Hóa đơn...)
                     return (
-                        <button type="button" key={item.id} className={activeMenu === item.id ? "active" : ""} onClick={() => setActiveMenu(item.id)} title={item.label}>
+                        <button type="button" key={item.id} className={activeMenu === item.id ? "active" : ""} onClick={() => chonMenu(item.id)} title={item.label}>
                             <span className="admin-nav-icon">{item.icon}</span>
                             <span className="admin-nav-label">{item.label}</span>
                         </button>
@@ -4880,7 +4960,7 @@ export default function AdminDashboard({ dangXuat, taiKhoan, }) {
             <div className="admin-main-body">
                 {activeMenu === "dashboard" && <DashboardContent />}
                 {activeMenu === "ban-hang" && <BanHangTaiQuayContent />}
-                {activeMenu === "san-pham" && <AdminProducts onMenu={setActiveMenu} />}
+                {activeMenu === "san-pham" && <AdminProducts onMenu={chonMenu} />}
                 {activeMenu === "thuong-hieu" && <AdminThuongHieu />}
                 {activeMenu === "kich-co" && <AdminKichCo />}
                 {activeMenu === "mau-sac" && <AdminMauSac />}

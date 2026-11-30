@@ -1,6 +1,7 @@
 package com.example.bangiay.controller;
 
 import com.example.bangiay.dto.DatHangRequest;
+import com.example.bangiay.dto.ThanhToanDanhSachDTO;
 import com.example.bangiay.dto.TaoHoaDonTaiQuayRequest;
 import com.example.bangiay.entity.ChiTietHoaDon;
 import com.example.bangiay.entity.HoaDon;
@@ -28,6 +29,18 @@ public class HoaDonController {
     @GetMapping
     public ResponseEntity<List<HoaDon>> getAll() {
         return ResponseEntity.ok(hoaDonService.getAll());
+    }
+
+    // API rieng cho trang quan tri, tai quan he can thiet trong mot truy van.
+    @GetMapping("/admin/danh-sach")
+    public ResponseEntity<List<HoaDon>> getAllForAdmin() {
+        return ResponseEntity.ok(hoaDonService.getAllForAdmin());
+    }
+
+    // Danh sach thanh toan gon, khong serialize toan bo entity HoaDon.
+    @GetMapping("/thanh-toan/danh-sach")
+    public ResponseEntity<List<ThanhToanDanhSachDTO>> getAllThanhToanForAdmin() {
+        return ResponseEntity.ok(hoaDonService.getAllThanhToanForAdmin());
     }
 
     // POS: nhập SĐT → trả về tên khách đã biết (rỗng nếu chưa có)
@@ -170,6 +183,14 @@ public class HoaDonController {
         return ResponseEntity.ok(
                 hoaDonService.getThanhToanByHoaDonId(hoaDonId)
         );
+    }
+
+    // Tải thông tin thanh toán của nhiều hóa đơn trong một request (tránh N+1 API).
+    @GetMapping("/thanh-toan/tat-ca")
+    public ResponseEntity<List<ThanhToan>> getThanhToanTheoNhieuHoaDon(
+            @RequestParam List<Long> hoaDonIds
+    ) {
+        return ResponseEntity.ok(hoaDonService.getThanhToanByHoaDonIds(hoaDonIds));
     }
 
     @PostMapping("/lich-su")

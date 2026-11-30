@@ -1,5 +1,6 @@
 package com.example.bangiay.service;
 
+import com.example.bangiay.dto.ThanhToanDanhSachDTO;
 import com.example.bangiay.dto.DatHangRequest;
 import com.example.bangiay.dto.HoaDonResponse;
 import com.example.bangiay.dto.TaoHoaDonTaiQuayRequest;
@@ -41,6 +42,10 @@ public class HoaDonService {
 
     public List<HoaDon> getAll() {
         return hoaDonRepository.findAll();
+    }
+
+    public List<HoaDon> getAllForAdmin() {
+        return hoaDonRepository.findAllForAdmin();
     }
 
 
@@ -1659,6 +1664,17 @@ public class HoaDonService {
                 .stream()
                 .findFirst()
                 .orElse(null);
+    }
+
+    public List<ThanhToan> getThanhToanByHoaDonIds(List<Long> hoaDonIds) {
+        if (hoaDonIds == null || hoaDonIds.isEmpty()) {
+            return List.of();
+        }
+        return thanhToanRepository.findByHoaDon_IdIn(hoaDonIds);
+    }
+
+    public List<ThanhToanDanhSachDTO> getAllThanhToanForAdmin() {
+        return thanhToanRepository.findAllForAdminList();
     }
 
     /**

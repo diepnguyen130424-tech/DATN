@@ -23,6 +23,20 @@ import java.util.Optional;
 
 public interface HoaDonRepository extends JpaRepository<HoaDon, Long>, JpaSpecificationExecutor<HoaDon> {
 
+
+    /**
+     * Danh sach hoa don cho man quan tri: tai san cac quan he duoc hien thi
+     * trong bang, tranh truy van lazy lap lai cho tung hoa don.
+     */
+    @EntityGraph(attributePaths = {
+            "khachHang", "khachHang.taiKhoan",
+            "khachHangQuay",
+            "nhanVien", "nhanVien.taiKhoan",
+            "diaChi", "voucher", "voucherFreeship"
+    })
+    @Query("SELECT h FROM HoaDon h ORDER BY h.ngayLap DESC, h.id DESC")
+    List<HoaDon> findAllForAdmin();
+
     Optional<HoaDon> findByMaHoaDon(String maHoaDon);
 
     boolean existsByMaHoaDon(String maHoaDon);
