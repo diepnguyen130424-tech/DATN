@@ -10,7 +10,7 @@ import java.util.List;
 public interface SanPhamRepository extends JpaRepository<SanPham, Long> {
 
     /** Lấy sản phẩm kèm danh mục + thương hiệu trong 1 truy vấn (tránh N+1 khi serialize JSON). */
-    @EntityGraph(attributePaths = {"danhMuc", "thuongHieu"})
+    @EntityGraph(type = EntityGraph.EntityGraphType.LOAD, attributePaths = {"danhMuc", "thuongHieu"})
     @Query("select s from SanPham s order by s.id")
     List<SanPham> findAllWithRelations();
 

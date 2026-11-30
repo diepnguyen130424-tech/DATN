@@ -10,7 +10,7 @@ public interface ChiTietHoaDonRepository extends JpaRepository<ChiTietHoaDon, Lo
 
     List<ChiTietHoaDon> findByHoaDon_Id(Long hoaDonId);
 
-    @EntityGraph(attributePaths = {"sanPhamChiTiet", "sanPhamChiTiet.sanPham", "sanPhamChiTiet.sanPham.thuongHieu"})
+    @EntityGraph(type = EntityGraph.EntityGraphType.LOAD, attributePaths = {"sanPhamChiTiet", "sanPhamChiTiet.sanPham", "sanPhamChiTiet.sanPham.thuongHieu"})
     List<ChiTietHoaDon> findByHoaDon_IdIn(List<Long> hoaDonIds);
 
     List<ChiTietHoaDon> findBySanPhamChiTiet_Id(Long sanPhamChiTietId);

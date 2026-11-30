@@ -117,9 +117,18 @@ public class GioHangService {
         gioHangRepository.deleteById(id);
     }
 
-    public List<ChiTietGioHang> getChiTietByGioHangId(Long gioHangId) {
-
-        return chiTietGioHangRepository.findByGioHang_Id(gioHangId);
+    /** Trả dạng gọn {id, soLuong, sanPhamChiTiet}; không kèm gioHang/khachHang để tránh lỗi lazy proxy khi serialize JSON. */
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    public List<Map<String, Object>> getChiTietByGioHangId(Long gioHangId) {
+        List<Map<String, Object>> dong = new ArrayList<>();
+        for (ChiTietGioHang ct : chiTietGioHangRepository.findByGioHang_Id(gioHangId)) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", ct.getId());
+            m.put("soLuong", ct.getSoLuong());
+            m.put("sanPhamChiTiet", ct.getSanPhamChiTiet());
+            dong.add(m);
+        }
+        return dong;
     }
 
     public ChiTietGioHang getChiTietById(Long id) {

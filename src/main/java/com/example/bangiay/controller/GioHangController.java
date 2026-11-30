@@ -89,7 +89,7 @@ public class GioHangController {
     }
 
     @GetMapping("/{gioHangId}/chi-tiet")
-    public ResponseEntity<List<ChiTietGioHang>> getChiTiet(
+    public ResponseEntity<List<Map<String, Object>>> getChiTiet(
             @PathVariable Long gioHangId
     ) {
         return ResponseEntity.ok(

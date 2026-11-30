@@ -12,7 +12,7 @@ public interface ThanhToanRepository extends JpaRepository<ThanhToan, Long> {
 
     List<ThanhToan> findByHoaDon_Id(Long hoaDonId);
 
-    @EntityGraph(attributePaths = "hoaDon")
+    @EntityGraph(type = EntityGraph.EntityGraphType.LOAD, attributePaths = "hoaDon")
     List<ThanhToan> findByHoaDon_IdIn(List<Long> hoaDonIds);
 
     @Query("""

@@ -13,7 +13,7 @@ import java.util.Optional;
 
 public interface SanPhamChiTietRepository extends JpaRepository<SanPhamChiTiet, Long> {
 
-    @EntityGraph(attributePaths = {"sanPham", "sanPham.thuongHieu", "sanPham.danhMuc", "mauSac", "kichCo"})
+    @EntityGraph(type = EntityGraph.EntityGraphType.LOAD, attributePaths = {"sanPham", "sanPham.thuongHieu", "sanPham.danhMuc", "mauSac", "kichCo"})
     @Query("select variant from SanPhamChiTiet variant")
     List<SanPhamChiTiet> findAllWithRelations();
 
@@ -21,7 +21,7 @@ public interface SanPhamChiTietRepository extends JpaRepository<SanPhamChiTiet, 
      * Bản "nhẹ" cho trang bán hàng: chỉ join màu + size. Sản phẩm đã được nạp bởi truy vấn
      * SanPhamRepository.findAllWithRelations() trong cùng transaction nên không phát sinh thêm SQL.
      */
-    @EntityGraph(attributePaths = {"mauSac", "kichCo"})
+    @EntityGraph(type = EntityGraph.EntityGraphType.LOAD, attributePaths = {"mauSac", "kichCo"})
     @Query("select variant from SanPhamChiTiet variant order by variant.id")
     List<SanPhamChiTiet> findAllLite();
 

@@ -28,7 +28,7 @@ public interface HoaDonRepository extends JpaRepository<HoaDon, Long>, JpaSpecif
      * Danh sach hoa don cho man quan tri: tai san cac quan he duoc hien thi
      * trong bang, tranh truy van lazy lap lai cho tung hoa don.
      */
-    @EntityGraph(attributePaths = {
+    @EntityGraph(type = EntityGraph.EntityGraphType.LOAD, attributePaths = {
             "khachHang", "khachHang.taiKhoan",
             "khachHangQuay",
             "nhanVien", "nhanVien.taiKhoan",
@@ -84,7 +84,7 @@ public interface HoaDonRepository extends JpaRepository<HoaDon, Long>, JpaSpecif
      * tránh truy vấn lặp khi tạo Excel.
      */
     @Override
-    @EntityGraph(attributePaths = {"khachHang", "khachHangQuay", "diaChi"})
+    @EntityGraph(type = EntityGraph.EntityGraphType.LOAD, attributePaths = {"khachHang", "khachHangQuay", "diaChi"})
     List<HoaDon> findAll(Specification<HoaDon> specification, Sort sort);
 
     /**
