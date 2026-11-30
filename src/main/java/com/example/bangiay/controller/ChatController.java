@@ -25,6 +25,12 @@ public class ChatController {
         return chatService.layHoiThoaiKhach(khachHangId, daXem);
     }
 
+    /** Chỉ đếm tin chưa đọc (nhẹ) — widget dùng khi khung chat đang đóng thay vì tải cả hội thoại. */
+    @GetMapping("/khach-hang/{khachHangId}/chua-doc")
+    public ChuaDocResponse chuaDocKhach(@PathVariable Long khachHangId) {
+        return chatService.chuaDocKhach(khachHangId);
+    }
+
     @PostMapping("/khach-hang/{khachHangId}/gui")
     public HoiThoaiKhachDto khachGui(@PathVariable Long khachHangId, @RequestBody GuiTinRequest req) {
         return chatService.khachGui(khachHangId, req.noiDung());
@@ -38,7 +44,7 @@ public class ChatController {
     /** Khách chưa đăng nhập: chỉ hỏi bot, không lưu DB. */
     @PostMapping("/bot")
     public BotHoiResponse botHoi(@RequestBody BotHoiRequest req) {
-        return chatService.botHoi(req.noiDung());
+        return chatService.botHoi(req.noiDung(), req.lichSu());
     }
 
     /* ---------- Nhân viên ---------- */

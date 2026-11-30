@@ -1,33 +1,39 @@
 /* eslint-disable react-hooks/set-state-in-effect */
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import "./App.css";
 import "./Auth.css";
 import "./Cart.css";
-import AdminDashboard from "./AdminDashboard";
-import Returns from "./Returns";
-import EmployeeDashboard from "./EmployeeDashboard";
-import Login from "./Login";
-import Register from "./Register";
-import KhuyenMai from "./KhuyenMai";
-import AIDoSize from "./ai/AIDoSize";
-import ChatWidget from "./chat/ChatWidget";
-import Contact from "./Contact";
+// Tách code: trang quản trị / nhân viên / đổi trả / đăng nhập... chỉ tải khi người dùng thật sự vào.
+// (Trước đây toàn bộ ~28.000 dòng code nằm trong 1 file JS duy nhất, khách xem hàng cũng phải tải cả phần admin.)
+const AdminDashboard = lazy(() => import("./AdminDashboard"));
+const Returns = lazy(() => import("./Returns"));
+const EmployeeDashboard = lazy(() => import("./EmployeeDashboard"));
+const Login = lazy(() => import("./Login"));
+const Register = lazy(() => import("./Register"));
+const KhuyenMai = lazy(() => import("./KhuyenMai"));
+const AIDoSize = lazy(() => import("./ai/AIDoSize"));
+const ChatWidget = lazy(() => import("./chat/ChatWidget"));
+const Contact = lazy(() => import("./Contact"));
 import { anhUrl, isActive } from "./CatalogCrud";
 
 const API = "http://localhost:8080/api";
 
+// Cache "hiện ngay – tải mới ngầm" (stale-while-revalidate). Dùng localStorage để lần mở web sau
+// (kể cả mở tab mới) vẫn có dữ liệu hiện tức thì; quá hạn thì bỏ để không hiện số liệu quá cũ.
+const APP_CACHE_TTL_MS = 30 * 60 * 1000;
 function readAppCache(key) {
     try {
-        const raw = sessionStorage.getItem(`fshop:${key}`);
+        const raw = localStorage.getItem(`fshop:${key}`) ?? sessionStorage.getItem(`fshop:${key}`);
         if (!raw) return null;
         const entry = JSON.parse(raw);
         if (!entry) return null;
+        if (entry.time && Date.now() - entry.time > APP_CACHE_TTL_MS) return null;
         return entry.data ?? null;
     } catch { return null; }
 }
 function writeAppCache(key, data) {
-    try { sessionStorage.setItem(`fshop:${key}`, JSON.stringify({ time: Date.now(), data })); }
-    catch (error) { console.warn("Không thể lưu cache phiên:", error); }
+    try { localStorage.setItem(`fshop:${key}`, JSON.stringify({ time: Date.now(), data })); }
+    catch (error) { console.warn("Không thể lưu cache:", error); }
 }
 const PHI_SHIP_MAC_DINH = 30000;
 const VOUCHER_POLL_MS = 10000;   // dự phòng: 10 giây kiểm tra voucher 1 lần (chính là SSE, gần như tức thì)
@@ -62,7 +68,7 @@ function dangKyNgheVoucher(callback) {
     const khiHienLai = () => { if (document.visibilityState === "visible") goi(); };
     voucherListeners.add(goi);
     batDauNgheVoucher();
-    const timer = setInterval(goi, VOUCHER_POLL_MS);
+    const timer = setInterval(() => { if (document.visibilityState === "visible") goi(); }, VOUCHER_POLL_MS);
     document.addEventListener("visibilitychange", khiHienLai);
     window.addEventListener("focus", goi);
     return () => {
@@ -142,11 +148,11 @@ const dichVu = [
 ];
 
 const heroSlides = [
-    { image: "https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=2000&q=90", label: "BỘ SƯU TẬP GIÀY NAM 2026", title1: "Phong cách", title2: "cho mọi bước đi", description: "Những mẫu giày nam hiện đại, năng động dành cho mọi hành trình của bạn." },
-    { image: "https://images.unsplash.com/photo-1549298916-b41d501d3772?auto=format&fit=crop&w=2000&q=90", label: "SNEAKER MỚI VỀ", title1: "Cá tính", title2: "trong từng bước chân", description: "Khám phá những mẫu sneaker trẻ trung, dễ phối đồ và phù hợp mỗi ngày." },
-    { image: "https://images.unsplash.com/photo-1460353581641-37baddab0fa2?auto=format&fit=crop&w=2000&q=90", label: "RUNNING COLLECTION", title1: "Êm nhẹ", title2: "chạy xa hơn", description: "Thiết kế năng động, thoải mái cho luyện tập, chạy bộ và hoạt động hàng ngày." },
-    { image: "https://images.unsplash.com/photo-1511886929837-354d827aae26?auto=format&fit=crop&w=2000&q=90", label: "SPORT COLLECTION", title1: "Sẵn sàng", title2: "cho mọi cuộc chơi", description: "Những mẫu giày thể thao nổi bật dành cho phong cách năng động của bạn." },
-    { image: "https://images.unsplash.com/photo-1552346154-21d32810aba3?auto=format&fit=crop&w=2000&q=90", label: "NEW ARRIVAL", title1: "Mẫu mới", title2: "đã có tại FShop", description: "Cập nhật những mẫu giày mới nhất và chọn phong cách phù hợp với bạn." },
+    { image: "https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=1600&q=75", label: "BỘ SƯU TẬP GIÀY NAM 2026", title1: "Phong cách", title2: "cho mọi bước đi", description: "Những mẫu giày nam hiện đại, năng động dành cho mọi hành trình của bạn." },
+    { image: "https://images.unsplash.com/photo-1549298916-b41d501d3772?auto=format&fit=crop&w=1600&q=75", label: "SNEAKER MỚI VỀ", title1: "Cá tính", title2: "trong từng bước chân", description: "Khám phá những mẫu sneaker trẻ trung, dễ phối đồ và phù hợp mỗi ngày." },
+    { image: "https://images.unsplash.com/photo-1460353581641-37baddab0fa2?auto=format&fit=crop&w=1600&q=75", label: "RUNNING COLLECTION", title1: "Êm nhẹ", title2: "chạy xa hơn", description: "Thiết kế năng động, thoải mái cho luyện tập, chạy bộ và hoạt động hàng ngày." },
+    { image: "https://images.unsplash.com/photo-1511886929837-354d827aae26?auto=format&fit=crop&w=1600&q=75", label: "SPORT COLLECTION", title1: "Sẵn sàng", title2: "cho mọi cuộc chơi", description: "Những mẫu giày thể thao nổi bật dành cho phong cách năng động của bạn." },
+    { image: "https://images.unsplash.com/photo-1552346154-21d32810aba3?auto=format&fit=crop&w=1600&q=75", label: "NEW ARRIVAL", title1: "Mẫu mới", title2: "đã có tại FShop", description: "Cập nhật những mẫu giày mới nhất và chọn phong cách phù hợp với bạn." },
 ];
 
 function formatGia(g) {
@@ -337,7 +343,7 @@ function FavoriteProducts({ sanPhams, yeuThichIds = [], loading, xemSanPham, the
     );
 }
 
-function App() {
+function AppInner() {
     const tkDaLuu = (() => {
         try { const d = localStorage.getItem("taiKhoan"); return d ? JSON.parse(d) : null; }
         catch { return null; }
@@ -423,13 +429,21 @@ function App() {
         try {
             const khId = tk?.khachHangId;
             if (!khId) { setGioHangId(null); setGioHang([]); return null; }
-            const r1 = await fetch(`${API}/gio-hang/khach-hang/${khId}/lay-hoac-tao`);
-            if (!r1.ok) throw new Error("Không lấy được giỏ hàng");
-            const gh = await r1.json();
+            let gh = null;
+            let details = null;
+            try {
+                const rn = await fetch(`${API}/gio-hang/khach-hang/${khId}/tong-hop`);
+                if (rn.ok) { const d = await rn.json(); gh = { id: d.id }; details = d.chiTiets; }
+            } catch { /* dùng đường cũ bên dưới */ }
+            if (!gh) {
+                const r1 = await fetch(`${API}/gio-hang/khach-hang/${khId}/lay-hoac-tao`);
+                if (!r1.ok) throw new Error("Không lấy được giỏ hàng");
+                gh = await r1.json();
+                const r2 = await fetch(`${API}/gio-hang/${gh.id}/chi-tiet`);
+                if (!r2.ok) throw new Error("Không lấy chi tiết giỏ");
+                details = await r2.json();
+            }
             setGioHangId(gh.id);
-            const r2 = await fetch(`${API}/gio-hang/${gh.id}/chi-tiet`);
-            if (!r2.ok) throw new Error("Không lấy chi tiết giỏ");
-            const details = await r2.json();
             if (!Array.isArray(details)) { setGioHang([]); return gh.id; }
             const cartFE = details.map((d) => {
                 const spct = d?.sanPhamChiTiet;
@@ -544,7 +558,23 @@ function App() {
             setLoading(true);
         }
         try {
-            // Lấy danh sách sản phẩm và toàn bộ biến thể trong 2 request, thay vì 1 + N request.
+            // Đường nhanh: 1 request trả sản phẩm + biến thể (JSON gọn, không lặp sản phẩm cha trong từng biến thể).
+            try {
+                const nhanh = await fetch(`${API}/san-pham/kem-bien-the`, { cache: "no-store" });
+                if (nhanh.ok) {
+                    const dsNhanh = await nhanh.json();
+                    if (Array.isArray(dsNhanh)) {
+                        const listNhanh = dsNhanh.map((product) => {
+                            const chiTiets = Array.isArray(product.chiTiets) ? product.chiTiets : [];
+                            return { ...product, chiTiets, giaBan: chiTiets.length ? chiTiets[0].giaBan : (product.giaBan ?? null) };
+                        });
+                        setSanPhams(listNhanh);
+                        writeAppCache("products", listNhanh);
+                        return;
+                    }
+                }
+            } catch (e) { console.warn("Đường tải nhanh lỗi, dùng đường cũ:", e); }
+            // Dự phòng (backend cũ): 2 request rồi ghép.
             const [productResponse, variantResponse] = await Promise.all([
                 fetch(`${API}/san-pham`, { cache: "no-store" }),
                 fetch(`${API}/san-pham-chi-tiet`, { cache: "no-store" }),
@@ -968,9 +998,9 @@ function App() {
                                                        toggleYeuThich={toggleYeuThich} xoaTatCaYeuThich={xoaTatCaYeuThich}
                                                        setPage={setPage} khuyenMaiActive={khuyenMaiActive} />}
 
-            {page === "khuyen-mai" && <KhuyenMai setPage={setPage} />}
+            {page === "khuyen-mai" && <Suspense fallback={<div className="page-loading">Đang tải…</div>}><KhuyenMai setPage={setPage} /></Suspense>}
             {page === "contact" && (
-                <Contact setPage={setPage} />
+                <Suspense fallback={<div className="page-loading">Đang tải…</div>}><Contact setPage={setPage} /></Suspense>
             )}
             {page === "checkout" && <Checkout gioHang={gioHangDuocChon} tatCaGioHang={gioHang}
                                               gioHangId={gioHangId} tongTien={tongTienDuocChon} setPage={setPage}
@@ -980,7 +1010,7 @@ function App() {
             <Footer setPage={setPage} />
 
             {!["QUAN_TRI", "NHAN_VIEN", "NHÂN_VIÊN"].includes(String(taiKhoan?.vaiTro || "").toUpperCase()) && (
-                <ChatWidget taiKhoan={taiKhoan} setPage={setPage} />
+                <Suspense fallback={null}><ChatWidget taiKhoan={taiKhoan} setPage={setPage} /></Suspense>
             )}
 
             {toast && <div className="toast"><span>✓</span>{toast}</div>}
@@ -1170,6 +1200,7 @@ function Home({ sanPhams, loading, xemSanPham, themVaoGio, setPage,
     const [heroIndex, setHeroIndex] = useState(0);
     useEffect(() => { const t = setInterval(() => setHeroIndex((c) => (c + 1) % heroSlides.length), 4500); return () => clearInterval(t); }, []);
     const hero = heroSlides[heroIndex];
+    useEffect(() => { const img = new Image(); img.src = heroSlides[(heroIndex + 1) % heroSlides.length].image; }, [heroIndex]);
     const nextHero = () => setHeroIndex((c) => (c + 1) % heroSlides.length);
     const prevHero = () => setHeroIndex((c) => (c - 1 + heroSlides.length) % heroSlides.length);
     return (<>
@@ -1950,6 +1981,7 @@ function ProductDetail({ sanPham, themVaoGio, setPage, khuyenMaiActive = null })
                 </div>
             </main>
             {showAIDoSize && (
+                <Suspense fallback={null}>
                 <AIDoSize
                     availableSizes={chiTietsHoatDong
                         .filter((item) => Number(item.soLuongTon || 0) > 0)
@@ -1969,6 +2001,7 @@ function ProductDetail({ sanPham, themVaoGio, setPage, khuyenMaiActive = null })
                     }}
                     onClose={() => setShowAIDoSize(false)}
                 />
+                </Suspense>
             )}
             {showSizeGuide && <SizeGuideModal onClose={() => setShowSizeGuide(false)} />}
         </>
@@ -1979,7 +2012,6 @@ function Cart({ gioHang, tangSoLuong, giamSoLuong, xoaKhoiGio, setPage, taiKhoan
                   selectedVariantIds = [], setSelectedVariantIds = () => {},
                   capNhatSoLuong = async () => false, capNhatBienThe = async () => false,
                   khuyenMaiActive = null }) {
-    const phiVanChuyen = PHI_SHIP_MAC_DINH;
     const [editingItem, setEditingItem] = useState(null);
     const [editColor, setEditColor] = useState("");
     const [editSize, setEditSize] = useState("");
@@ -1990,7 +2022,7 @@ function Cart({ gioHang, tangSoLuong, giamSoLuong, xoaKhoiGio, setPage, taiKhoan
         const { gia } = tinhGiaItem(i, khuyenMaiActive);
         return t + gia * i.soLuong;
     }, 0);
-    const tongThanhToan = tongTienSelected + phiVanChuyen;
+    const tongThanhToan = tongTienSelected; // phí vận chuyển được tính ở bước thanh toán
     const allSelected = gioHang.length > 0 && gioHang.every((i) => selectedVariantIds.includes(i.variantId));
 
     const toggleSelectAll = () => {
@@ -2198,7 +2230,6 @@ function Cart({ gioHang, tangSoLuong, giamSoLuong, xoaKhoiGio, setPage, taiKhoan
                             <h2>Tóm tắt đơn hàng</h2>
                             <div className="summary-line"><span>Sản phẩm đã chọn</span><strong>{selectedItems.length}/{gioHang.length}</strong></div>
                             <div className="summary-line"><span>Tạm tính</span><strong>{formatGia(tongTienSelected)}</strong></div>
-                            <div className="summary-line"><span>Phí vận chuyển (tạm tính)</span><strong className="ship-fee">{formatGia(phiVanChuyen)}</strong></div>
                             <div className="summary-divider"></div>
                             <div className="summary-total"><span>Tổng thanh toán</span><strong>{formatGia(tongThanhToan)}</strong></div>
                             <button className="checkout-button" onClick={handleCheckout} disabled={selectedVariantIds.length === 0}>
@@ -4965,6 +4996,14 @@ function SizeGuideModal({ onClose }) {
                 </div>
             </div>
         </div>
+    );
+}
+
+function App() {
+    return (
+        <Suspense fallback={<div className="page-loading" style={{ padding: 40, textAlign: "center" }}>Đang tải…</div>}>
+            <AppInner />
+        </Suspense>
     );
 }
 

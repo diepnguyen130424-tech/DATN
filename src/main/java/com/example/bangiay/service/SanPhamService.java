@@ -1,17 +1,9 @@
 package com.example.bangiay.service;
 
-import com.example.bangiay.entity.DanhMuc;
-import com.example.bangiay.entity.KichCo;
-import com.example.bangiay.entity.MauSac;
-import com.example.bangiay.entity.ThuongHieu;
-import com.example.bangiay.entity.SanPham;
-import com.example.bangiay.entity.SanPhamChiTiet;
-import com.example.bangiay.repository.DanhMucRepository;
-import com.example.bangiay.repository.KichCoRepository;
-import com.example.bangiay.repository.MauSacRepository;
-import com.example.bangiay.repository.SanPhamChiTietRepository;
-import com.example.bangiay.repository.SanPhamRepository;
-import com.example.bangiay.repository.ThuongHieuRepository;
+import com.example.bangiay.entity.*;
+import com.example.bangiay.repository.*;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,8 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.text.Normalizer;
 import java.time.LocalDateTime;
-import java.util.List;
-import java.util.Locale;
+import java.util.*;
 
 @Service
 @RequiredArgsConstructor
@@ -32,9 +23,50 @@ public class SanPhamService {
     private final MauSacRepository mauSacRepository;
     private final DanhMucRepository danhMucRepository;
     private final ThuongHieuRepository thuongHieuRepository;
+    private final ObjectMapper objectMapper;
 
+    @Transactional(readOnly = true)
     public List<SanPham> getAll() {
-        return sanPhamRepository.findAll();
+        // 1 truy vấn JOIN danh mục + thương hiệu thay vì 1 + N truy vấn.
+        return sanPhamRepository.findAllWithRelations();
+    }
+
+    /**
+     * Danh sách sản phẩm kèm biến thể cho trang bán hàng — thay cho việc FE gọi /san-pham và
+     * /san-pham-chi-tiet rồi tự ghép. Mỗi biến thể KHÔNG lặp lại toàn bộ sản phẩm cha
+     * (chỉ còn {id}) nên dung lượng JSON giảm rất nhiều; chỉ tốn 2 truy vấn SQL.
+     */
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> getAllKemBienThe() {
+        List<SanPham> sanPhams = sanPhamRepository.findAllWithRelations();
+        List<SanPhamChiTiet> variants = sanPhamChiTietRepository.findAllLite();
+
+        Map<Long, List<Map<String, Object>>> theoSanPham = new HashMap<>();
+        for (SanPhamChiTiet v : variants) {
+            if (v.getSanPham() == null || v.getSanPham().getId() == null) continue;
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", v.getId());
+            Map<String, Object> cha = new LinkedHashMap<>();
+            cha.put("id", v.getSanPham().getId());
+            m.put("sanPham", cha);
+            m.put("kichCo", v.getKichCo());
+            m.put("mauSac", v.getMauSac());
+            m.put("maSku", v.getMaSku());
+            m.put("giaBan", v.getGiaBan());
+            m.put("soLuongTon", v.getSoLuongTon());
+            m.put("trangThai", v.getTrangThai());
+            m.put("ngayTao", v.getNgayTao());
+            m.put("ngayCapNhat", v.getNgayCapNhat());
+            theoSanPham.computeIfAbsent(v.getSanPham().getId(), k -> new ArrayList<>()).add(m);
+        }
+
+        List<Map<String, Object>> ketQua = new ArrayList<>(sanPhams.size());
+        for (SanPham sp : sanPhams) {
+            Map<String, Object> m = objectMapper.convertValue(sp, new TypeReference<LinkedHashMap<String, Object>>() {});
+            m.put("chiTiets", theoSanPham.getOrDefault(sp.getId(), new ArrayList<>()));
+            ketQua.add(m);
+        }
+        return ketQua;
     }
 
     public SanPham getById(Long id) {

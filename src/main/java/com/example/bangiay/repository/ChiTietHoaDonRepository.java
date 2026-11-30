@@ -1,8 +1,8 @@
 package com.example.bangiay.repository;
 
 import com.example.bangiay.entity.ChiTietHoaDon;
-import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.List;
 

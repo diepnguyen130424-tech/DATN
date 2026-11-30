@@ -1,16 +1,16 @@
 package com.example.bangiay.service;
-import com.example.bangiay.entity.SanPhamChiTiet;
-import com.example.bangiay.repository.SanPhamChiTietRepository;
+
 import com.example.bangiay.entity.ChiTietGioHang;
 import com.example.bangiay.entity.GioHang;
+import com.example.bangiay.entity.SanPhamChiTiet;
 import com.example.bangiay.repository.ChiTietGioHangRepository;
 import com.example.bangiay.repository.GioHangRepository;
+import com.example.bangiay.repository.SanPhamChiTietRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
-import java.util.List;
-import java.util.Optional;
+import java.util.*;
 
 @Service
 @RequiredArgsConstructor
@@ -22,6 +22,28 @@ public class GioHangService {
 
     public List<GioHang> getAll() {
         return gioHangRepository.findAll();
+    }
+
+    /**
+     * Lấy (hoặc tạo) giỏ + toàn bộ dòng chi tiết trong 1 lần gọi API.
+     * FE trước đây phải gọi tuần tự 2 request (lay-hoac-tao rồi chi-tiet); mỗi request tốn 1 vòng
+     * đi-về tới database. Trả về dạng gọn: không kèm khách hàng/tài khoản.
+     */
+    @org.springframework.transaction.annotation.Transactional
+    public Map<String, Object> getTongHop(Long khachHangId) {
+        GioHang gh = getOrCreateByKhachHangId(khachHangId);
+        List<Map<String, Object>> dong = new ArrayList<>();
+        for (ChiTietGioHang ct : chiTietGioHangRepository.findByGioHang_Id(gh.getId())) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", ct.getId());
+            m.put("soLuong", ct.getSoLuong());
+            m.put("sanPhamChiTiet", ct.getSanPhamChiTiet());
+            dong.add(m);
+        }
+        Map<String, Object> kq = new LinkedHashMap<>();
+        kq.put("id", gh.getId());
+        kq.put("chiTiets", dong);
+        return kq;
     }
 
     public GioHang getById(Long id) {

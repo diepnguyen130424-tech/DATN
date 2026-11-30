@@ -1,14 +1,14 @@
 package com.example.bangiay.service;
 
+import com.example.bangiay.dto.LoginResponse;
 import com.example.bangiay.dto.RegisterRequest;
-import com.example.bangiay.entity.TaiKhoan;
-import com.example.bangiay.repository.TaiKhoanRepository;
 import com.example.bangiay.entity.KhachHang;
+import com.example.bangiay.entity.TaiKhoan;
 import com.example.bangiay.repository.KhachHangRepository;
+import com.example.bangiay.repository.TaiKhoanRepository;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import com.example.bangiay.dto.LoginResponse;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;

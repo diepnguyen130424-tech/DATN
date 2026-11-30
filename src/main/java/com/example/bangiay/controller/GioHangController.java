@@ -8,6 +8,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/gio-hang")
@@ -40,6 +41,12 @@ public class GioHangController {
                 gioHangService.getByKhachHangId(khachHangId)
         );
 
+    }
+
+    /** Giỏ hàng + chi tiết trong 1 request: {id, chiTiets:[{id, soLuong, sanPhamChiTiet}]} */
+    @GetMapping("/khach-hang/{khachHangId}/tong-hop")
+    public ResponseEntity<Map<String, Object>> getTongHop(@PathVariable Long khachHangId) {
+        return ResponseEntity.ok(gioHangService.getTongHop(khachHangId));
     }
 
     @GetMapping("/khach-hang/{khachHangId}/lay-hoac-tao")

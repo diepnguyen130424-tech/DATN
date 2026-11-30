@@ -26,7 +26,9 @@ public class ChatDtos {
 
     public record ChiTietHoiThoaiDto(HoiThoaiNhanVienDto hoiThoai, List<TinNhanDto> tinNhan) {}
 
-    public record BotHoiRequest(String noiDung) {}
+    public record BotHoiRequest(String noiDung, List<String> lichSu) {}
 
     public record BotHoiResponse(String traLoi) {}
+
+    public record ChuaDocResponse(long chuaDoc) {}
 }

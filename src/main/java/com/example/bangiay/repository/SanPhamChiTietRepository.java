@@ -1,12 +1,12 @@
 package com.example.bangiay.repository;
 
 import com.example.bangiay.entity.SanPhamChiTiet;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.repository.query.Param;
-import jakarta.persistence.LockModeType;
 
 import java.util.List;
 import java.util.Optional;
@@ -16,6 +16,14 @@ public interface SanPhamChiTietRepository extends JpaRepository<SanPhamChiTiet, 
     @EntityGraph(attributePaths = {"sanPham", "sanPham.thuongHieu", "sanPham.danhMuc", "mauSac", "kichCo"})
     @Query("select variant from SanPhamChiTiet variant")
     List<SanPhamChiTiet> findAllWithRelations();
+
+    /**
+     * Bản "nhẹ" cho trang bán hàng: chỉ join màu + size. Sản phẩm đã được nạp bởi truy vấn
+     * SanPhamRepository.findAllWithRelations() trong cùng transaction nên không phát sinh thêm SQL.
+     */
+    @EntityGraph(attributePaths = {"mauSac", "kichCo"})
+    @Query("select variant from SanPhamChiTiet variant order by variant.id")
+    List<SanPhamChiTiet> findAllLite();
 
     @Query("select variant.sanPham.id, coalesce(sum(variant.soLuongTon), 0L) " +
             "from SanPhamChiTiet variant where variant.sanPham is not null group by variant.sanPham.id")

@@ -3,8 +3,7 @@ package com.example.bangiay.entity;
 
 import jakarta.persistence.*;
 import lombok.*;
-import jakarta.persistence.FetchType;
-import jakarta.persistence.ManyToOne;
+
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 

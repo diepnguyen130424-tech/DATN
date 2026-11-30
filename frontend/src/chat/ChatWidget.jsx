@@ -3,12 +3,20 @@ import "./ChatWidget.css";
 
 const API = "http://localhost:8080/api";
 const POLL_OPEN_MS = 3000;
-const POLL_CLOSED_MS = 10000;
+const POLL_CLOSED_MS = 15000;
 
 const QUICK_REPLIES = [
+    "Giày dưới 2 triệu",
     "Phí vận chuyển",
     "Chính sách đổi trả",
     "Khuyến mãi",
+    "Gặp nhân viên",
+];
+const QUICK_REPLIES_LOGGED_IN = [
+    "Đơn hàng của tôi",
+    "Giày dưới 2 triệu",
+    "Phí vận chuyển",
+    "Chính sách đổi trả",
     "Gặp nhân viên",
 ];
 
@@ -78,14 +86,24 @@ export default function ChatWidget({taiKhoan, setPage}) {
     const sync = useCallback(
         async (markRead) => {
             if (!khachHangId) return;
+            // Không hỏi server khi tab đang bị ẩn (tiết kiệm request + pin)
+            if (typeof document !== "undefined" && document.hidden && !markRead) return;
             try {
+                // Khung chat đang đóng: chỉ cần số tin chưa đọc -> request nhẹ, không tải cả hội thoại
+                if (!markRead) {
+                    const nhe = await request(`${API}/chat/khach-hang/${khachHangId}/chua-doc`);
+                    if (!sendingRef.current) setUnread(nhe?.chuaDoc || 0);
+                    return;
+                }
                 const data = await request(
                     `${API}/chat/khach-hang/${khachHangId}?daXem=${markRead ? "true" : "false"}`
                 );
                 if (sendingRef.current) return; // đang gửi: bỏ qua lượt poll cũ
-                setMessages(Array.isArray(data?.tinNhan) ? data.tinNhan : []);
+                const ds = Array.isArray(data?.tinNhan) ? data.tinNhan : [];
+                // Chỉ cập nhật khi có tin mới -> tránh render lại + cuộn giật mỗi 3 giây
+                setMessages((cu) => (cu.length === ds.length && cu[cu.length - 1]?.id === ds[ds.length - 1]?.id ? cu : ds));
                 setCheDo(data?.cheDo || "BOT");
-                setUnread(markRead ? 0 : data?.chuaDoc || 0);
+                setUnread(0);
                 setError("");
             } catch {
                 /* mất kết nối tạm thời: giữ nguyên nội dung hiện có */
@@ -145,7 +163,11 @@ export default function ChatWidget({taiKhoan, setPage}) {
                 const data = await request(`${API}/chat/bot`, {
                     method: "POST",
                     headers: {"Content-Type": "application/json"},
-                    body: JSON.stringify({noiDung: text}),
+                    body: JSON.stringify({
+                        noiDung: text,
+                        // vài tin gần nhất của khách để bot hiểu ngữ cảnh ("còn size 42 không?")
+                        lichSu: guestMessages.filter((m) => m.nguoiGui === "KHACH").slice(-4).map((m) => m.noiDung),
+                    }),
                 });
                 let reply = data?.traLoi || "Xin lỗi, mình chưa trả lời được.";
                 let needLogin = false;
@@ -253,7 +275,7 @@ export default function ChatWidget({taiKhoan, setPage}) {
 
                     {!withStaff && (
                         <div className="fchat-quick">
-                            {QUICK_REPLIES.map((q) => (
+                            {(isLoggedIn ? QUICK_REPLIES_LOGGED_IN : QUICK_REPLIES).map((q) => (
                                 <button type="button" key={q} onClick={() => send(q)} disabled={sending}>
                                     {q}
                                 </button>

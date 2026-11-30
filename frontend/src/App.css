@@ -12758,3 +12758,5 @@ body { background: #fff; color: #171717; }
     z-index: 100 !important;
   }
 }
+
+.page-loading { padding: 48px 16px; text-align: center; color: #888; font-size: 14px; }

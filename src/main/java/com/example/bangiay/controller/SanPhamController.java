@@ -7,7 +7,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.bind.annotation.ExceptionHandler;
 
 import java.util.List;
 import java.util.Map;
@@ -23,6 +22,12 @@ public class SanPhamController {
     @GetMapping("/ma-moi")
     public ResponseEntity<Map<String, String>> getMaMoi() {
         return ResponseEntity.ok(Map.of("maSanPham", sanPhamService.xemMaSanPhamTiepTheo()));
+    }
+
+    /** Sản phẩm + biến thể trong 1 request (nhẹ hơn nhiều so với gọi 2 API rồi ghép ở FE). */
+    @GetMapping("/kem-bien-the")
+    public ResponseEntity<List<Map<String, Object>>> getAllKemBienThe() {
+        return ResponseEntity.ok(sanPhamService.getAllKemBienThe());
     }
 
     @GetMapping

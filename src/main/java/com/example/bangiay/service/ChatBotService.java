@@ -1,203 +1,148 @@
 package com.example.bangiay.service;
 
+import com.example.bangiay.entity.HoaDon;
 import com.example.bangiay.entity.SanPham;
 import com.example.bangiay.entity.SanPhamChiTiet;
+import com.example.bangiay.repository.HoaDonRepository;
 import com.example.bangiay.repository.SanPhamChiTietRepository;
 import com.example.bangiay.repository.SanPhamRepository;
-import lombok.RequiredArgsConstructor;
+import com.example.bangiay.service.ChatBotEngine.BienThe;
+import com.example.bangiay.service.ChatBotEngine.DonHangIdx;
+import com.example.bangiay.service.ChatBotEngine.LichSu;
+import com.example.bangiay.service.ChatBotEngine.SanPhamIdx;
 import org.springframework.stereotype.Service;
 
-import java.math.BigDecimal;
-import java.text.Normalizer;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Locale;
+import java.util.*;
 
 /**
- * Bot trả lời tự động (theo luật + tra cứu sản phẩm trong DB).
- * Không cần API key bên ngoài.
+ * Bot trả lời tự động (luật + tra cứu DB). Không cần API key bên ngoài.
+ * Logic hiểu câu hỏi nằm ở {@link ChatBotEngine}; lớp này chỉ cấp dữ liệu từ database.
+ *
+ * Tối ưu tốc độ: chỉ mục sản phẩm được dựng bằng đúng 2 truy vấn và cache 60 giây
+ * (bản cũ gọi findAll() + 1 truy vấn cho MỖI sản phẩm ở MỖI tin nhắn).
  */
 @Service
-@RequiredArgsConstructor
 public class ChatBotService {
 
-    /** Câu bot dùng khi chuyển cuộc trò chuyện sang nhân viên. */
-    public static final String TIN_CHUYEN_NHAN_VIEN =
-            "Mình đã chuyển cuộc trò chuyện cho nhân viên FShop. "
-                    + "Bạn vui lòng chờ trong giây lát, nhân viên sẽ phản hồi sớm nhất có thể nhé! 🙌";
+    public static final String TIN_CHUYEN_NHAN_VIEN = ChatBotEngine.TIN_CHUYEN_NHAN_VIEN;
+    public static final String LOI_CHAO = ChatBotEngine.LOI_CHAO;
 
-    public static final String LOI_CHAO =
-            "Xin chào! Mình là trợ lý ảo của FShop 👟\n"
-                    + "Mình có thể giúp bạn: tra giá sản phẩm, phí vận chuyển, đổi trả, thanh toán, chọn size...\n"
-                    + "Cần gặp nhân viên, hãy gõ \"gặp nhân viên\" nhé!";
+    private static final long CACHE_MS = 60_000L;
 
     private final SanPhamRepository sanPhamRepository;
     private final SanPhamChiTietRepository sanPhamChiTietRepository;
+    private final HoaDonRepository hoaDonRepository;
+    private final ChatBotEngine engine;
+
+    private volatile List<SanPhamIdx> chiMuc = List.of();
+    private volatile long chiMucLuc = 0L;
+
+    public ChatBotService(SanPhamRepository sanPhamRepository,
+                          SanPhamChiTietRepository sanPhamChiTietRepository,
+                          HoaDonRepository hoaDonRepository) {
+        this.sanPhamRepository = sanPhamRepository;
+        this.sanPhamChiTietRepository = sanPhamChiTietRepository;
+        this.hoaDonRepository = hoaDonRepository;
+        this.engine = new ChatBotEngine(new ChatBotEngine.Nguon() {
+            @Override
+            public List<SanPhamIdx> sanPhams() {
+                return layChiMuc();
+            }
+
+            @Override
+            public List<DonHangIdx> donCuaKhach(Long khachHangId, int gioiHan) {
+                return layDonCuaKhach(khachHangId, gioiHan);
+            }
+
+            @Override
+            public Optional<DonHangIdx> donTheoMa(Long khachHangId, String maDon) {
+                return hoaDonRepository.findByMaHoaDon(maDon)
+                        .filter(h -> h.getKhachHang() != null && khachHangId != null
+                                && khachHangId.equals(h.getKhachHang().getId()))
+                        .map(ChatBotService::toDon);
+            }
+        });
+    }
 
     /** Có phải yêu cầu gặp nhân viên không? */
     public boolean canNhanVien(String noiDung) {
-        String s = chuanHoa(noiDung);
-        return coMot(s, "nhan vien", "tu van vien", "gap nguoi", "nguoi that", "tong dai",
-                "khieu nai", "hotline", "gap admin", "ho tro truc tiep");
+        return engine.canNhanVien(noiDung);
     }
 
+    /** Khách chưa đăng nhập. */
     public String traLoi(String noiDung) {
-        String s = chuanHoa(noiDung);
-        if (s.isBlank()) {
-            return "Bạn muốn hỏi gì về FShop nhỉ? 😊";
-        }
+        return engine.traLoi(noiDung, null, null, List.of());
+    }
 
-        if (canNhanVien(noiDung)) {
-            return TIN_CHUYEN_NHAN_VIEN;
-        }
+    public String traLoi(String noiDung, Long khachHangId, String tenKhach, List<LichSu> lichSu) {
+        return engine.traLoi(noiDung, khachHangId, tenKhach, lichSu);
+    }
 
-        if (coMot(s, "cam on", "thanks", "thank you")) {
-            return "Rất vui được hỗ trợ bạn! Cần gì cứ nhắn mình nhé 😊";
-        }
-
-        if (coMot(s, "ship", "van chuyen", "giao hang", "phi giao", "freeship", "mien phi")) {
-            return "🚚 Vận chuyển FShop:\n"
-                    + "• Miễn phí vận chuyển cho đơn từ 500.000đ.\n"
-                    + "• Đơn dưới 500.000đ: phí ship mặc định 30.000đ.\n"
-                    + "Bạn có thể xem phí chính xác ở bước thanh toán.";
-        }
-
-        if (coMot(s, "doi tra", "doi hang", "tra hang", "hoan tien", "bao hanh", "loi")) {
-            return "🔁 Chính sách đổi trả: FShop hỗ trợ đổi trả trong 7 ngày nếu sản phẩm có lỗi. "
-                    + "Bạn giữ lại hóa đơn và nhắn \"gặp nhân viên\" để được hỗ trợ nhanh nhé.";
-        }
-
-        if (coMot(s, "thanh toan", "chuyen khoan", "cod", "tra tien", "momo", "visa")) {
-            return "💳 FShop có thanh toán an toàn, bảo mật thông tin khách hàng. "
-                    + "Bạn chọn phương thức thanh toán ở bước Thanh toán khi đặt hàng. "
-                    + "Cần hỗ trợ thêm, gõ \"gặp nhân viên\" nhé.";
-        }
-
-        if (coMot(s, "chinh hang", "hang that", "fake", "auth", "real")) {
-            return "✅ FShop cam kết bán giày chính hãng, chất lượng đảm bảo.";
-        }
-
-        if (coMot(s, "size", "co giay", "size nao", "chon size", "do chan")) {
-            return "📏 Để chọn size, bạn có thể dùng tính năng \"AI đo size\" ở trang chi tiết sản phẩm, "
-                    + "hoặc cho mình biết chiều dài bàn chân (cm) để mình gợi ý. "
-                    + "Mẹo: nếu chân bè, nên chọn lớn hơn 0,5 size.";
-        }
-
-        if (coMot(s, "khuyen mai", "giam gia", "voucher", "ma giam", "sale", "uu dai")) {
-            return "🎁 Bạn xem mục \"Khuyến mãi\" trên thanh menu để cập nhật các chương trình và mã giảm giá đang chạy. "
-                    + "Mã giảm giá nhập ở bước thanh toán nhé!";
-        }
-
-        if (coMot(s, "dia chi", "cua hang o dau", "gio mo cua", "gio lam viec", "mo cua")) {
-            return "🏬 Bạn xem thông tin địa chỉ và giờ làm việc ở mục \"Liên hệ\". "
-                    + "Nếu cần hỗ trợ ngay, gõ \"gặp nhân viên\" nhé.";
-        }
-
-        if (coMot(s, "don hang", "van don", "kiem tra don", "tra cuu don", "dat hang")) {
-            return "📦 Bạn vào mục \"Đơn hàng\" (khi đã đăng nhập) để xem trạng thái đơn. "
-                    + "Muốn nhân viên kiểm tra giúp, gõ \"gặp nhân viên\" kèm mã đơn nhé.";
-        }
-
-        // Tra cứu sản phẩm theo tên / thương hiệu / mã
-        String sanPham = timSanPham(s);
-        if (sanPham != null) {
-            return sanPham;
-        }
-
-        if (coMot(s, "xin chao", "chao", "hello", "hi", "alo", "shop oi")) {
-            return LOI_CHAO;
-        }
-
-        if (coMot(s, "gia", "bao nhieu", "san pham", "giay", "mua", "con hang", "het hang", "tim")) {
-            return "Bạn cho mình biết tên hoặc thương hiệu giày (ví dụ: Nike, Adidas, Puma, Converse) "
-                    + "để mình tra giá và tình trạng hàng nhé 👟";
-        }
-
-        return "Xin lỗi, mình chưa hiểu rõ câu hỏi này 😅\n"
-                + "Bạn có thể hỏi về: giá sản phẩm, vận chuyển, đổi trả, thanh toán, size, khuyến mãi.\n"
-                + "Hoặc gõ \"gặp nhân viên\" để được hỗ trợ trực tiếp.";
+    /** Gọi khi sản phẩm / kho thay đổi nếu muốn bot thấy dữ liệu mới ngay (không bắt buộc). */
+    public void lamMoiChiMuc() {
+        chiMucLuc = 0L;
     }
 
     /* ------------------------------------------------------------------ */
 
-    private String timSanPham(String s) {
-        List<SanPham> tatCa = sanPhamRepository.findAll();
-        List<SanPham> khop = new ArrayList<>();
-
-        for (SanPham sp : tatCa) {
-            if (sp.getTrangThai() != null && chuanHoa(sp.getTrangThai()).contains("ngung")) {
-                continue;
-            }
-            String ten = chuanHoa(sp.getTenSanPham());
-            String ma = chuanHoa(sp.getMaSanPham());
-            String hang = sp.getThuongHieu() != null ? chuanHoa(sp.getThuongHieu().getTenThuongHieu()) : "";
-            String hangDau = hang.isBlank() ? "" : hang.split(" ")[0];
-            String danhMuc = sp.getDanhMuc() != null ? chuanHoa(sp.getDanhMuc().getTenDanhMuc()) : "";
-
-            boolean ok = (!ten.isBlank() && s.contains(ten))
-                    || (!ma.isBlank() && s.contains(ma))
-                    || (!hangDau.isBlank() && s.contains(hangDau))
-                    || (!danhMuc.isBlank() && s.contains(danhMuc));
-            if (ok) khop.add(sp);
+    private List<SanPhamIdx> layChiMuc() {
+        long now = System.currentTimeMillis();
+        List<SanPhamIdx> hienTai = chiMuc;
+        if (!hienTai.isEmpty() && now - chiMucLuc < CACHE_MS) return hienTai;
+        synchronized (this) {
+            if (!chiMuc.isEmpty() && System.currentTimeMillis() - chiMucLuc < CACHE_MS) return chiMuc;
+            chiMuc = dungChiMuc();
+            chiMucLuc = System.currentTimeMillis();
+            return chiMuc;
         }
-
-        if (khop.isEmpty()) return null;
-
-        StringBuilder sb = new StringBuilder("Mình tìm được các sản phẩm phù hợp 👟\n");
-        int dem = 0;
-        for (SanPham sp : khop) {
-            if (dem++ >= 4) break;
-
-            List<SanPhamChiTiet> bienThe = sanPhamChiTietRepository.findBySanPham_Id(sp.getId());
-            BigDecimal min = null, max = null;
-            int ton = 0;
-            for (SanPhamChiTiet ct : bienThe) {
-                if (ct.getGiaBan() != null) {
-                    if (min == null || ct.getGiaBan().compareTo(min) < 0) min = ct.getGiaBan();
-                    if (max == null || ct.getGiaBan().compareTo(max) > 0) max = ct.getGiaBan();
-                }
-                ton += ct.getSoLuongTon() == null ? 0 : ct.getSoLuongTon();
-            }
-
-            sb.append("\n• ").append(sp.getTenSanPham())
-                    .append(" (ID ").append(sp.getId()).append(")")
-                    .append("\n  Giá: ").append(khoangGia(min, max))
-                    .append(" — ").append(ton > 0 ? "Còn hàng" : "Tạm hết hàng");
-        }
-
-        if (khop.size() > 4) {
-            sb.append("\n\n...và ").append(khop.size() - 4).append(" sản phẩm khác. Bạn xem thêm ở trang Sản phẩm nhé!");
-        } else {
-            sb.append("\n\nBạn xem chi tiết ở trang Sản phẩm để chọn size/màu nhé!");
-        }
-        return sb.toString();
     }
 
-    private String khoangGia(BigDecimal min, BigDecimal max) {
-        if (min == null) return "đang cập nhật";
-        if (max == null || min.compareTo(max) == 0) return tien(min);
-        return tien(min) + " - " + tien(max);
-    }
+    private List<SanPhamIdx> dungChiMuc() {
+        List<SanPham> sanPhams = sanPhamRepository.findAllWithRelations();      // 1 truy vấn
+        List<SanPhamChiTiet> bienThe = sanPhamChiTietRepository.findAllLite();  // 1 truy vấn
 
-    private String tien(BigDecimal v) {
-        return String.format(Locale.GERMANY, "%,.0f", v) + "đ"; // 1.500.000đ
-    }
-
-    private boolean coMot(String s, String... tuKhoa) {
-        for (String k : tuKhoa) {
-            // khớp theo từ để tránh "hi" nằm trong "nhieu"
-            if (k.contains(" ") ? s.contains(k) : (" " + s + " ").contains(" " + k + " ")) {
-                return true;
-            }
+        Map<Long, List<BienThe>> theoSp = new HashMap<>();
+        for (SanPhamChiTiet v : bienThe) {
+            if (v.getSanPham() == null || !hoatDong(v.getTrangThai())) continue;
+            theoSp.computeIfAbsent(v.getSanPham().getId(), k -> new ArrayList<>()).add(new BienThe(
+                    v.getKichCo() != null ? v.getKichCo().getTenKichCo() : "",
+                    v.getMauSac() != null ? v.getMauSac().getTenMau() : "",
+                    v.getGiaBan(),
+                    v.getSoLuongTon() == null ? 0 : v.getSoLuongTon()));
         }
-        return false;
+
+        List<SanPhamIdx> kq = new ArrayList<>();
+        for (SanPham sp : sanPhams) {
+            if (!hoatDong(sp.getTrangThai())) continue; // bỏ NGUNG_HOAT_DONG và DA_XOA
+            kq.add(new SanPhamIdx(
+                    sp.getId(), sp.getMaSanPham(), sp.getTenSanPham(),
+                    sp.getThuongHieu() != null ? sp.getThuongHieu().getTenThuongHieu() : "",
+                    sp.getDanhMuc() != null ? sp.getDanhMuc().getTenDanhMuc() : "",
+                    sp.getChatLieu(), sp.getXuatXu(), sp.getNgayTao(),
+                    theoSp.getOrDefault(sp.getId(), List.of())));
+        }
+        return List.copyOf(kq);
     }
 
-    static String chuanHoa(String input) {
-        if (input == null) return "";
-        String n = Normalizer.normalize(input.toLowerCase(Locale.ROOT), Normalizer.Form.NFD)
-                .replaceAll("\\p{M}+", "")
-                .replace('đ', 'd');
-        return n.replaceAll("[^a-z0-9 ]", " ").replaceAll("\\s+", " ").trim();
+    private static boolean hoatDong(String trangThai) {
+        if (trangThai == null) return true;
+        String t = trangThai.trim().toUpperCase(Locale.ROOT);
+        return t.equals("HOAT_DONG") || t.equals("ACTIVE");
+    }
+
+    private List<DonHangIdx> layDonCuaKhach(Long khachHangId, int gioiHan) {
+        if (khachHangId == null) return List.of();
+        List<HoaDon> ds = new ArrayList<>(hoaDonRepository.findByKhachHang_Id(khachHangId));
+        ds.sort(Comparator.comparing(HoaDon::getNgayLap, Comparator.nullsLast(Comparator.reverseOrder())));
+        List<DonHangIdx> kq = new ArrayList<>();
+        for (HoaDon h : ds) {
+            if (kq.size() >= gioiHan) break;
+            kq.add(toDon(h));
+        }
+        return kq;
+    }
+
+    private static DonHangIdx toDon(HoaDon h) {
+        return new DonHangIdx(h.getMaHoaDon(), h.getTrangThai(), h.getTongThanhToan(), h.getNgayLap());
     }
 }
