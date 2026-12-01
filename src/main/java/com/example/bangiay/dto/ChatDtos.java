@@ -1,5 +1,6 @@
 package com.example.bangiay.dto;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -28,7 +29,23 @@ public class ChatDtos {
 
     public record BotHoiRequest(String noiDung, List<String> lichSu) {}
 
-    public record BotHoiResponse(String traLoi) {}
+    /** Sản phẩm gợi ý kèm theo câu trả lời bot (để frontend hiện card). */
+    public record SanPhamGoiYDto(
+            Long id,
+            String ten,
+            String ma,
+            BigDecimal giaMin,
+            BigDecimal giaMax,
+            String hinhAnh,
+            List<String> sizes,
+            int ton
+    ) {}
+
+    public record BotHoiResponse(String traLoi, List<SanPhamGoiYDto> sanPhams) {
+        public BotHoiResponse(String traLoi) {
+            this(traLoi, List.of());
+        }
+    }
 
     public record ChuaDocResponse(long chuaDoc) {}
 }

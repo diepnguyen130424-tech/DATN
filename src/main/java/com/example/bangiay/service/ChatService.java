@@ -51,7 +51,9 @@ public class ChatService {
         if (BOT.equals(ht.getCheDo())) {
             List<ChatTinNhan> gan = new ArrayList<>(tinNhanRepo.findTop8ByHoiThoaiIdOrderByIdDesc(ht.getId()));
             Collections.reverse(gan);
-            for (ChatTinNhan t : gan) lichSu.add(new ChatBotEngine.LichSu(t.getNguoiGui(), t.getNoiDung()));
+            for (ChatTinNhan t : gan) {
+                lichSu.add(new ChatBotEngine.LichSu(t.getNguoiGui(), t.getNoiDung()));
+            }
         }
 
         luuTin(ht, "KHACH", nd, true, true);
@@ -61,7 +63,10 @@ public class ChatService {
                 ht.setCheDo(NHAN_VIEN);
                 luuTin(ht, "BOT", ChatBotService.TIN_CHUYEN_NHAN_VIEN, true, true);
             } else {
-                String tenKhach = khachHangRepo.findById(khachHangId).map(KhachHang::getHoTen).orElse(null);
+                String tenKhach = khachHangRepo.findById(khachHangId)
+                        .map(KhachHang::getHoTen)
+                        .orElse(null);
+                // Vẫn dùng traLoi (text) để lưu DB; product card chỉ áp dụng cho guest qua /bot
                 luuTin(ht, "BOT", chatBot.traLoi(nd, khachHangId, tenKhach, lichSu), true, true);
             }
         }
@@ -81,7 +86,9 @@ public class ChatService {
             if (NHAN_VIEN.equals(moi)) {
                 luuTin(ht, "BOT", ChatBotService.TIN_CHUYEN_NHAN_VIEN, true, true);
             } else {
-                luuTin(ht, "BOT", "Mình là trợ lý ảo FShop, đã quay lại hỗ trợ bạn đây! Bạn cần hỏi gì nào? 😊", true, true);
+                luuTin(ht, "BOT",
+                        "Mình là trợ lý ảo FShop, đã quay lại hỗ trợ bạn đây! Bạn cần hỏi gì nào? 😊",
+                        true, true);
             }
             hoiThoaiRepo.save(ht);
         }
@@ -94,16 +101,23 @@ public class ChatService {
     public List<HoiThoaiNhanVienDto> danhSach() {
         List<ChatHoiThoai> ds = hoiThoaiRepo.findAllByOrderByNgayCapNhatDesc();
         if (ds.isEmpty()) return List.of();
+
         // 2 truy vấn gộp thay vì 2 truy vấn cho MỖI hội thoại
         Map<Long, KhachHang> khachTheoId = khachHangRepo
                 .findAllById(ds.stream().map(ChatHoiThoai::getKhachHangId).collect(Collectors.toSet()))
-                .stream().collect(Collectors.toMap(KhachHang::getId, k -> k));
+                .stream()
+                .collect(Collectors.toMap(KhachHang::getId, k -> k));
+
         Map<Long, Long> chuaDoc = new HashMap<>();
         for (Object[] row : tinNhanRepo.demChuaDocTheoHoiThoai()) {
             chuaDoc.put((Long) row[0], ((Number) row[1]).longValue());
         }
+
         return ds.stream()
-                .map(h -> toNhanVienDto(h, khachTheoId.get(h.getKhachHangId()), chuaDoc.getOrDefault(h.getId(), 0L)))
+                .map(h -> toNhanVienDto(
+                        h,
+                        khachTheoId.get(h.getKhachHangId()),
+                        chuaDoc.getOrDefault(h.getId(), 0L)))
                 .toList();
     }
 
@@ -137,7 +151,9 @@ public class ChatService {
         if (!moi.equals(ht.getCheDo())) {
             ht.setCheDo(moi);
             if (BOT.equals(moi)) {
-                luuTin(ht, "BOT", "Nhân viên đã hoàn tất hỗ trợ. Mình là trợ lý ảo FShop, bạn cần gì cứ nhắn mình nhé! 😊", true, false);
+                luuTin(ht, "BOT",
+                        "Nhân viên đã hoàn tất hỗ trợ. Mình là trợ lý ảo FShop, bạn cần gì cứ nhắn mình nhé! 😊",
+                        true, false);
             }
             hoiThoaiRepo.save(ht);
         }
@@ -154,29 +170,62 @@ public class ChatService {
     public BotHoiResponse botHoi(String noiDung, List<String> lichSuKhach) {
         List<ChatBotEngine.LichSu> ls = new ArrayList<>();
         if (lichSuKhach != null) {
-            // chỉ nhận tối đa 6 tin, mỗi tin cắt 300 ký tự (khách chưa đăng nhập gửi lên, không tin cậy)
+            // chỉ nhận tối đa 6 tin, mỗi tin cắt 300 ký tự
             int tu = Math.max(0, lichSuKhach.size() - 6);
             for (String m : lichSuKhach.subList(tu, lichSuKhach.size())) {
-                if (m != null) ls.add(new ChatBotEngine.LichSu("KHACH", m.length() > 300 ? m.substring(0, 300) : m));
+                if (m != null) {
+                    ls.add(new ChatBotEngine.LichSu(
+                            "KHACH",
+                            m.length() > 300 ? m.substring(0, 300) : m
+                    ));
+                }
             }
         }
-        return new BotHoiResponse(chatBot.traLoi(noiDung, null, null, ls));
+
+        ChatBotEngine.KetQuaBot kq = chatBot.traLoiDayDu(noiDung, null, null, ls);
+
+        List<SanPhamGoiYDto> ds = kq.sanPhams().stream()
+                .map(sp -> new SanPhamGoiYDto(
+                        sp.id,
+                        sp.ten,
+                        sp.ma,
+                        sp.giaMin,
+                        sp.giaMax,
+                        sp.hinhAnh,
+                        sizeConHang(sp),
+                        sp.tonTong
+                ))
+                .toList();
+
+        return new BotHoiResponse(kq.noiDung(), ds);
     }
 
     @Transactional(readOnly = true)
     public ChuaDocResponse chuaDocKhach(Long khachHangId) {
         return hoiThoaiRepo.findByKhachHangId(khachHangId)
-                .map(h -> new ChuaDocResponse(tinNhanRepo
-                        .countByHoiThoaiIdAndNguoiGuiInAndDaDocBoiKhFalse(h.getId(), List.of("BOT", "NHAN_VIEN"))))
+                .map(h -> new ChuaDocResponse(
+                        tinNhanRepo.countByHoiThoaiIdAndNguoiGuiInAndDaDocBoiKhFalse(
+                                h.getId(), List.of("BOT", "NHAN_VIEN"))))
                 .orElse(new ChuaDocResponse(0));
     }
 
     /* ===================== helper ===================== */
 
+    private static List<String> sizeConHang(ChatBotEngine.SanPhamIdx sp) {
+        LinkedHashSet<String> kq = new LinkedHashSet<>();
+        for (ChatBotEngine.BienThe b : sp.bienThe) {
+            if (b.ton > 0 && b.size != null && !b.size.isBlank()) {
+                kq.add(b.size);
+            }
+        }
+        return new ArrayList<>(kq);
+    }
+
     private ChatHoiThoai layHoacTao(Long khachHangId) {
         return hoiThoaiRepo.findByKhachHangId(khachHangId).orElseGet(() -> {
             KhachHang kh = khachHangRepo.findById(khachHangId)
-                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy khách hàng"));
+                    .orElseThrow(() -> new ResponseStatusException(
+                            HttpStatus.NOT_FOUND, "Không tìm thấy khách hàng"));
             LocalDateTime now = LocalDateTime.now();
             ChatHoiThoai ht = hoiThoaiRepo.save(ChatHoiThoai.builder()
                     .khachHangId(kh.getId())
@@ -191,10 +240,12 @@ public class ChatService {
 
     private ChatHoiThoai timHoiThoai(Long id) {
         return hoiThoaiRepo.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy hội thoại"));
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Không tìm thấy hội thoại"));
     }
 
-    private void luuTin(ChatHoiThoai ht, String nguoiGui, String noiDung, boolean daDocNv, boolean daDocKh) {
+    private void luuTin(ChatHoiThoai ht, String nguoiGui, String noiDung,
+                        boolean daDocNv, boolean daDocKh) {
         LocalDateTime now = LocalDateTime.now();
         tinNhanRepo.save(ChatTinNhan.builder()
                 .hoiThoaiId(ht.getId())
@@ -213,10 +264,12 @@ public class ChatService {
     private String kiemTra(String noiDung) {
         String nd = noiDung == null ? "" : noiDung.trim();
         if (nd.isEmpty()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Nội dung tin nhắn không được để trống");
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "Nội dung tin nhắn không được để trống");
         }
         if (nd.length() > MAX_LEN) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tin nhắn tối đa " + MAX_LEN + " ký tự");
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "Tin nhắn tối đa " + MAX_LEN + " ký tự");
         }
         return nd;
     }
@@ -233,7 +286,8 @@ public class ChatService {
 
     private HoiThoaiKhachDto toKhachDto(ChatHoiThoai ht, boolean tinhChuaDoc) {
         long chuaDoc = tinhChuaDoc
-                ? tinNhanRepo.countByHoiThoaiIdAndNguoiGuiInAndDaDocBoiKhFalse(ht.getId(), List.of("BOT", "NHAN_VIEN"))
+                ? tinNhanRepo.countByHoiThoaiIdAndNguoiGuiInAndDaDocBoiKhFalse(
+                ht.getId(), List.of("BOT", "NHAN_VIEN"))
                 : 0;
         return new HoiThoaiKhachDto(ht.getId(), ht.getCheDo(), tinNhanDtos(ht.getId()), chuaDoc);
     }

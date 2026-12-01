@@ -8,6 +8,7 @@ import com.example.bangiay.repository.SanPhamChiTietRepository;
 import com.example.bangiay.repository.SanPhamRepository;
 import com.example.bangiay.service.ChatBotEngine.BienThe;
 import com.example.bangiay.service.ChatBotEngine.DonHangIdx;
+import com.example.bangiay.service.ChatBotEngine.KetQuaBot;
 import com.example.bangiay.service.ChatBotEngine.LichSu;
 import com.example.bangiay.service.ChatBotEngine.SanPhamIdx;
 import org.springframework.stereotype.Service;
@@ -18,8 +19,7 @@ import java.util.*;
  * Bot trả lời tự động (luật + tra cứu DB). Không cần API key bên ngoài.
  * Logic hiểu câu hỏi nằm ở {@link ChatBotEngine}; lớp này chỉ cấp dữ liệu từ database.
  *
- * Tối ưu tốc độ: chỉ mục sản phẩm được dựng bằng đúng 2 truy vấn và cache 60 giây
- * (bản cũ gọi findAll() + 1 truy vấn cho MỖI sản phẩm ở MỖI tin nhắn).
+ * Tối ưu tốc độ: chỉ mục sản phẩm được dựng bằng đúng 2 truy vấn và cache 60 giây.
  */
 @Service
 public class ChatBotService {
@@ -69,13 +69,18 @@ public class ChatBotService {
         return engine.canNhanVien(noiDung);
     }
 
-    /** Khách chưa đăng nhập. */
+    /** Khách chưa đăng nhập / dùng text thuần. */
     public String traLoi(String noiDung) {
         return engine.traLoi(noiDung, null, null, List.of());
     }
 
     public String traLoi(String noiDung, Long khachHangId, String tenKhach, List<LichSu> lichSu) {
         return engine.traLoi(noiDung, khachHangId, tenKhach, lichSu);
+    }
+
+    /** API mới: trả về nội dung + danh sách sản phẩm gợi ý. */
+    public KetQuaBot traLoiDayDu(String noiDung, Long khachHangId, String tenKhach, List<LichSu> lichSu) {
+        return engine.traLoiDayDu(noiDung, khachHangId, tenKhach, lichSu);
     }
 
     /** Gọi khi sản phẩm / kho thay đổi nếu muốn bot thấy dữ liệu mới ngay (không bắt buộc). */
@@ -113,13 +118,19 @@ public class ChatBotService {
 
         List<SanPhamIdx> kq = new ArrayList<>();
         for (SanPham sp : sanPhams) {
-            if (!hoatDong(sp.getTrangThai())) continue; // bỏ NGUNG_HOAT_DONG và DA_XOA
+            if (!hoatDong(sp.getTrangThai())) continue;
             kq.add(new SanPhamIdx(
-                    sp.getId(), sp.getMaSanPham(), sp.getTenSanPham(),
+                    sp.getId(),
+                    sp.getMaSanPham(),
+                    sp.getTenSanPham(),
                     sp.getThuongHieu() != null ? sp.getThuongHieu().getTenThuongHieu() : "",
                     sp.getDanhMuc() != null ? sp.getDanhMuc().getTenDanhMuc() : "",
-                    sp.getChatLieu(), sp.getXuatXu(), sp.getNgayTao(),
-                    theoSp.getOrDefault(sp.getId(), List.of())));
+                    sp.getChatLieu(),
+                    sp.getXuatXu(),
+                    sp.getNgayTao(),
+                    theoSp.getOrDefault(sp.getId(), List.of()),
+                    sp.getHinhAnh()          // ảnh để frontend hiện card
+            ));
         }
         return List.copyOf(kq);
     }

@@ -174,6 +174,78 @@
     font-size: 10px;
     font-weight: 700;
 }
+.fchat-products {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 6px 0 4px 42px;
+    max-width: 280px;
+}
+
+.fchat-product-card {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    padding: 8px 10px;
+    border: 1px solid #eee;
+    border-radius: 12px;
+    background: #fafafa;
+    cursor: pointer;
+    text-align: left;
+    transition: background 0.15s, box-shadow 0.15s;
+}
+
+.fchat-product-card:hover {
+    background: #fff;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
+}
+
+.fchat-product-img {
+    width: 52px;
+    height: 52px;
+    border-radius: 8px;
+    background: #f0f0f0;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    flex-shrink: 0;
+    font-size: 22px;
+}
+
+.fchat-product-img img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.fchat-product-info {
+    min-width: 0;
+    flex: 1;
+}
+
+.fchat-product-name {
+    font-size: 13px;
+    font-weight: 600;
+    color: #1d1d1f;
+    line-height: 1.3;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.fchat-product-price {
+    font-size: 13px;
+    font-weight: 700;
+    color: #ed1c24;
+    margin-top: 2px;
+}
+
+.fchat-product-size {
+    font-size: 11px;
+    color: #666;
+    margin-top: 1px;
+}
 
 .fchat-msg {
     max-width: 78%;

@@ -9,16 +9,14 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * "Bộ não" của chatbot FShop — thuần Java, không phụ thuộc Spring/JPA nên test được độc lập.
+ * Bộ não chatbot FShop — thuần Java, không phụ thuộc Spring/JPA.
  *
- * Khác bản cũ (chỉ so khớp từ khóa rồi findAll() cả bảng sản phẩm mỗi tin nhắn):
- *  - Hiểu ý định bằng điểm số cụm từ (không dấu, sai chính tả nhẹ vẫn nhận: "adiddas", "nikee"...).
- *  - Tìm sản phẩm theo tên / mã / thương hiệu / danh mục + bộ lọc GIÁ ("dưới 2 triệu", "từ 1tr đến 2tr"),
- *    SIZE ("còn size 42 không"), MÀU ("nike màu đen"), sắp xếp ("rẻ nhất", "mới nhất").
- *  - Nhớ ngữ cảnh: hỏi "Nike" rồi hỏi tiếp "còn size 42 không?" vẫn hiểu là Nike.
- *  - Gợi ý size theo chiều dài bàn chân ("chân dài 26cm").
- *  - Tra cứu đơn hàng của chính khách (khi đã đăng nhập).
- *  - Nói sai nhiều lần thì chủ động mời gặp nhân viên.
+ * Cải tiến so với bản cũ:
+ *  - Trả về KetQuaBot (nội dung + danh sách sản phẩm) để frontend hiện product card.
+ *  - Synonym / mục đích sử dụng (chạy bộ, đá banh, đi học...).
+ *  - Scoring & ranking tốt hơn (ưu tiên còn hàng, fuzzy + synonym).
+ *  - Hỏi làm rõ (clarification) khi thiếu thông tin.
+ *  - Vẫn hỗ trợ: giá / size / màu / ngữ cảnh / đo size theo cm / tra đơn / chuyển nhân viên.
  */
 public final class ChatBotEngine {
 
@@ -38,7 +36,6 @@ public final class ChatBotEngine {
     /*                              DỮ LIỆU ĐẦU VÀO                           */
     /* ====================================================================== */
 
-    /** Một biến thể (size + màu) của sản phẩm. */
     public static final class BienThe {
         public final String size;
         public final String mau;
@@ -57,7 +54,6 @@ public final class ChatBotEngine {
         }
     }
 
-    /** Sản phẩm đã được lập chỉ mục (chuẩn hóa sẵn để so khớp nhanh). */
     public static final class SanPhamIdx {
         public final long id;
         public final String ma;
@@ -71,6 +67,7 @@ public final class ChatBotEngine {
         public final BigDecimal giaMin;
         public final BigDecimal giaMax;
         public final int tonTong;
+        public final String hinhAnh;          // NEW
 
         final String tenN;
         final String maN;
@@ -81,7 +78,7 @@ public final class ChatBotEngine {
         final Set<String> danhMucTokens;
 
         public SanPhamIdx(long id, String ma, String ten, String hang, String danhMuc, String chatLieu,
-                          String xuatXu, LocalDateTime ngayTao, List<BienThe> bienThe) {
+                          String xuatXu, LocalDateTime ngayTao, List<BienThe> bienThe, String hinhAnh) {
             this.id = id;
             this.ma = ma == null ? "" : ma;
             this.ten = ten == null ? "" : ten;
@@ -91,6 +88,7 @@ public final class ChatBotEngine {
             this.xuatXu = xuatXu == null ? "" : xuatXu;
             this.ngayTao = ngayTao;
             this.bienThe = bienThe == null ? List.of() : List.copyOf(bienThe);
+            this.hinhAnh = hinhAnh == null ? "" : hinhAnh;
 
             BigDecimal min = null;
             BigDecimal max = null;
@@ -99,7 +97,7 @@ public final class ChatBotEngine {
             for (BienThe b : this.bienThe) {
                 tong += b.ton;
                 if (b.gia == null) continue;
-                if (coHang && b.ton <= 0) continue; // khoảng giá ưu tiên các biến thể còn hàng
+                if (coHang && b.ton <= 0) continue;
                 if (min == null || b.gia.compareTo(min) < 0) min = b.gia;
                 if (max == null || b.gia.compareTo(max) > 0) max = b.gia;
             }
@@ -117,7 +115,6 @@ public final class ChatBotEngine {
         }
     }
 
-    /** Đơn hàng rút gọn dùng để trả lời "đơn của tôi đâu rồi". */
     public static final class DonHangIdx {
         public final String ma;
         public final String trangThai;
@@ -132,17 +129,23 @@ public final class ChatBotEngine {
         }
     }
 
-    /** Nguồn dữ liệu (do ChatBotService cài đặt bằng repository). */
     public interface Nguon {
         List<SanPhamIdx> sanPhams();
-
         List<DonHangIdx> donCuaKhach(Long khachHangId, int gioiHan);
-
         Optional<DonHangIdx> donTheoMa(Long khachHangId, String maDon);
     }
 
-    /** Một tin trong lịch sử hội thoại (nguoiGui = KHACH | BOT | NHAN_VIEN). */
     public record LichSu(String nguoiGui, String noiDung) {}
+
+    /** Kết quả trả lời có kèm danh sách sản phẩm để frontend render card. */
+    public record KetQuaBot(String noiDung, List<SanPhamIdx> sanPhams) {
+        public static KetQuaBot text(String s) {
+            return new KetQuaBot(s == null ? "" : s, List.of());
+        }
+        public static KetQuaBot of(String s, List<SanPhamIdx> sps) {
+            return new KetQuaBot(s == null ? "" : s, sps == null ? List.of() : List.copyOf(sps));
+        }
+    }
 
     private final Nguon nguon;
 
@@ -154,20 +157,25 @@ public final class ChatBotEngine {
     /*                                CÔNG KHAI                               */
     /* ====================================================================== */
 
-    /** Có phải yêu cầu gặp nhân viên không? */
     public boolean canNhanVien(String noiDung) {
         String s = chuanHoa(noiDung);
         return coCum(s, "nhan vien", "tu van vien", "gap nguoi", "nguoi that", "tong dai",
                 "khieu nai", "hotline", "gap admin", "ho tro truc tiep");
     }
 
+    /** Giữ tương thích ngược với code cũ. */
     public String traLoi(String noiDung, Long khachHangId, String tenKhach, List<LichSu> lichSu) {
+        return traLoiDayDu(noiDung, khachHangId, tenKhach, lichSu).noiDung();
+    }
+
+    /** API mới: trả về nội dung + danh sách sản phẩm gợi ý. */
+    public KetQuaBot traLoiDayDu(String noiDung, Long khachHangId, String tenKhach, List<LichSu> lichSu) {
         String raw = noiDung == null ? "" : noiDung.trim();
         String s = chuanHoa(raw);
         List<LichSu> ls = lichSu == null ? List.of() : lichSu;
 
-        if (s.isBlank()) return "Bạn muốn hỏi gì về FShop nhỉ? 😊";
-        if (canNhanVien(raw)) return TIN_CHUYEN_NHAN_VIEN;
+        if (s.isBlank()) return KetQuaBot.text("Bạn muốn hỏi gì về FShop nhỉ? 😊");
+        if (canNhanVien(raw)) return KetQuaBot.text(TIN_CHUYEN_NHAN_VIEN);
 
         List<String> tokens = tach(s);
         List<SanPhamIdx> sps = nguon.sanPhams();
@@ -178,82 +186,76 @@ public final class ChatBotEngine {
         List<Diem> khop = timSanPham(s, tokens, sps);
         boolean sanPhamManh = !khop.isEmpty() && (khop.get(0).diem >= 100 || khop.get(0).soTuTrungTen >= 2);
 
-        // ---- 1. Xã giao ngắn gọn
+        // 1. Xã giao ngắn
         if (tokens.size() <= 5 && khop.isEmpty() && !rang.coRang()) {
             if (coCum(s, "cam on", "thanks", "thank you", "thank", "tks", "cam on nhieu")) {
-                return "Rất vui được hỗ trợ bạn! Cần gì cứ nhắn mình nhé 😊";
+                return KetQuaBot.text("Rất vui được hỗ trợ bạn! Cần gì cứ nhắn mình nhé 😊");
             }
             if (coCum(s, "tam biet", "bye", "goodbye", "hen gap lai")) {
-                return "Cảm ơn bạn đã ghé FShop! Hẹn gặp lại bạn nhé 👋";
+                return KetQuaBot.text("Cảm ơn bạn đã ghé FShop! Hẹn gặp lại bạn nhé 👋");
             }
             if (coCum(s, "xin chao", "chao", "hello", "hi", "alo", "shop oi", "hey", "chao shop")) {
-                return loiChao(tenKhach);
+                return KetQuaBot.text(loiChao(tenKhach));
             }
         }
         if (coCum(s, "ban la ai", "la ai", "ten gi", "ban la bot", "tro ly")
                 && tokens.size() <= 6 && khop.isEmpty()) {
-            return "Mình là trợ lý ảo của FShop 🤖 — luôn trực 24/7 để tra giá, kiểm tra size/màu còn hàng, "
-                    + "tra đơn hàng và giải đáp chính sách. Cần người thật, hãy gõ \"gặp nhân viên\" nhé!";
+            return KetQuaBot.text("Mình là trợ lý ảo của FShop 🤖 — luôn trực 24/7 để tra giá, kiểm tra size/màu còn hàng, "
+                    + "tra đơn hàng và giải đáp chính sách. Cần người thật, hãy gõ \"gặp nhân viên\" nhé!");
         }
 
-        // ---- 2. Chính sách / nghiệp vụ có ý định rõ ràng
+        // 2. Chính sách / nghiệp vụ
         Y y = doanYDinh(s);
         if (y != null && y.chinhSach && y.diem >= 3) {
             switch (y.loai) {
                 case DON_HANG:
-                    return traLoiDonHang(raw, khachHangId);
+                    return KetQuaBot.text(traLoiDonHang(raw, khachHangId));
                 case VAN_CHUYEN:
-                    return "🚚 Vận chuyển FShop:\n"
-                            + "• Phí ship được tính theo địa chỉ nhận hàng và hiển thị ở bước Thanh toán, "
-                            + "trước khi bạn bấm đặt hàng.\n"
-                            + "• Mã giảm giá loại Freeship (mục Khuyến mãi) sẽ miễn phí vận chuyển cho đơn của bạn.\n"
-                            + "• Thời gian giao phụ thuộc khu vực: nội thành thường nhanh hơn các tỉnh xa.";
+                    return KetQuaBot.text("🚚 Vận chuyển FShop:\n"
+                            + "• Phí ship được tính theo địa chỉ nhận hàng và hiển thị ở bước Thanh toán.\n"
+                            + "• Mã Freeship (mục Khuyến mãi) sẽ miễn phí vận chuyển.\n"
+                            + "• Thời gian giao phụ thuộc khu vực: nội thành thường nhanh hơn tỉnh xa.");
                 case DOI_TRA:
-                    return "🔁 Chính sách đổi trả: FShop hỗ trợ đổi trả trong 7 ngày nếu sản phẩm có lỗi.\n"
+                    return KetQuaBot.text("🔁 Chính sách đổi trả: FShop hỗ trợ đổi trả trong 7 ngày nếu sản phẩm có lỗi.\n"
                             + "Cách làm: vào mục \"Đơn hàng\" → chọn đơn đã giao → \"Đổi trả\". "
-                            + "Cần hỗ trợ nhanh, gõ \"gặp nhân viên\" kèm mã đơn nhé.";
+                            + "Cần hỗ trợ nhanh, gõ \"gặp nhân viên\" kèm mã đơn nhé.");
                 case THANH_TOAN:
-                    return "💳 FShop hỗ trợ 2 cách thanh toán:\n"
+                    return KetQuaBot.text("💳 FShop hỗ trợ 2 cách thanh toán:\n"
                             + "• Tiền mặt khi nhận hàng (COD).\n"
                             + "• Chuyển khoản qua SePay (quét mã QR).\n"
-                            + "Bạn chọn phương thức ở bước Thanh toán khi đặt hàng nhé.";
+                            + "Bạn chọn phương thức ở bước Thanh toán khi đặt hàng nhé.");
                 case HUY_DON:
-                    return "Để hủy đơn, bạn gõ \"gặp nhân viên\" kèm mã đơn (dạng HD...) — "
+                    return KetQuaBot.text("Để hủy đơn, bạn gõ \"gặp nhân viên\" kèm mã đơn (dạng HD...) — "
                             + "đơn chưa được xác nhận thường hủy được ngay. "
-                            + "Đơn chuyển khoản chưa thanh toán sẽ tự hủy khi hết thời gian chờ.";
+                            + "Đơn chuyển khoản chưa thanh toán sẽ tự hủy khi hết thời gian chờ.");
                 case CHINH_HANG:
-                    return "✅ FShop cam kết bán giày chính hãng, chất lượng đảm bảo. "
-                            + "Nếu có lỗi sản phẩm, bạn được đổi trả trong 7 ngày.";
+                    return KetQuaBot.text("✅ FShop cam kết bán giày chính hãng, chất lượng đảm bảo. "
+                            + "Nếu có lỗi sản phẩm, bạn được đổi trả trong 7 ngày.");
                 case KHUYEN_MAI:
-                    return "🎁 Bạn xem mục \"Khuyến mãi\" trên thanh menu để cập nhật chương trình và mã giảm giá đang chạy. "
-                            + "Mã giảm giá nhập ở bước Thanh toán nhé!";
+                    return KetQuaBot.text("🎁 Bạn xem mục \"Khuyến mãi\" trên thanh menu để cập nhật chương trình và mã giảm giá đang chạy. "
+                            + "Mã giảm giá nhập ở bước Thanh toán nhé!");
                 case DIA_CHI:
-                    return "🏬 Bạn xem địa chỉ và giờ làm việc ở mục \"Liên hệ\". "
-                            + "Cần hỗ trợ ngay, gõ \"gặp nhân viên\" nhé.";
+                    return KetQuaBot.text("🏬 Bạn xem địa chỉ và giờ làm việc ở mục \"Liên hệ\". "
+                            + "Cần hỗ trợ ngay, gõ \"gặp nhân viên\" nhé.");
                 case BAO_QUAN:
-                    return "🧼 Mẹo giữ giày bền đẹp:\n"
+                    return KetQuaBot.text("🧼 Mẹo giữ giày bền đẹp:\n"
                             + "• Vệ sinh bằng bàn chải mềm + nước xà phòng loãng, không ngâm lâu.\n"
-                            + "• Không phơi trực tiếp dưới nắng gắt, không dùng máy sấy nóng.\n"
-                            + "• Nhét giấy vào giày khi cất để giữ form, để nơi thoáng.\n"
-                            + "• Đổi đôi luân phiên để giày kịp khô.";
+                            + "• Không phơi nắng gắt, để nơi khô thoáng.\n"
+                            + "• Dùng túi hút ẩm hoặc giấy báo nhét trong giày khi không dùng.");
                 case TAI_KHOAN:
-                    if (coCum(s, "quen mat khau", "doi mat khau")) {
-                        return "🔑 Bạn gõ \"gặp nhân viên\" để nhân viên FShop hỗ trợ khôi phục / đổi mật khẩu cho bạn nhé.";
-                    }
-                    return "👤 Bạn đăng ký / đăng nhập ở góc phải trên cùng của trang. "
-                            + "Khi đăng nhập bạn có thể lưu giỏ hàng, yêu thích, xem đơn hàng và nhắn tin trực tiếp với nhân viên. "
-                            + "Cần hỗ trợ tài khoản, gõ \"gặp nhân viên\" nhé.";
+                    return KetQuaBot.text("👤 Bạn có thể đăng ký / đăng nhập ở góc phải thanh menu. "
+                            + "Quên mật khẩu thì dùng chức năng \"Quên mật khẩu\" trên form đăng nhập nhé.");
                 default:
                     break;
             }
         }
 
-        // ---- 3. Tư vấn size theo chiều dài bàn chân
+        // 3. Gợi ý size theo chiều dài bàn chân
         if (chanCm != null) {
             return goiYSizeTheoChan(chanCm, khop, rang, sps);
         }
 
-        // ---- 4. Hỏi nối tiếp ("còn size 42 không?" sau khi vừa hỏi về Nike) → dùng ngữ cảnh các tin trước
+        // 4. Hỏi nối tiếp (ngữ cảnh)
         if (khop.isEmpty() && !ls.isEmpty() && laHoiNoiTiep(s, tokens, rang)) {
             String ngCanh = timNguCanhSanPham(ls, sps);
             if (ngCanh != null) {
@@ -267,43 +269,68 @@ public final class ChatBotEngine {
             }
         }
 
-        // ---- 5. Tìm sản phẩm
+        // 5. Clarification khi thiếu thông tin
         boolean goiY = y != null && y.loai == Loai.TU_VAN && y.diem >= 3;
-        boolean coGiongTimSp = !khop.isEmpty() || rang.coRang() || goiY
-                || coCum(s, "gia", "bao nhieu", "san pham", "giay", "mua", "con hang", "het hang", "tim", "mau", "dep");
+        boolean coYDinhTimSp = !khop.isEmpty() || rang.coRang() || goiY
+                || coCum(s, "gia", "bao nhieu", "san pham", "giay", "mua", "con hang", "het hang",
+                "tim", "mau", "dep", "goi y", "tu van", "nen mua", "hop");
+
+        if (coYDinhTimSp && khop.isEmpty() && !rang.coRang()) {
+            return KetQuaBot.text("Bạn muốn tìm loại giày nào ạ? 👟\n"
+                    + "Ví dụ:\n"
+                    + "• Giày chạy bộ dưới 2 triệu\n"
+                    + "• Nike size 42 màu đen\n"
+                    + "• Giày đá banh giá sinh viên\n"
+                    + "Hoặc cho mình biết: thương hiệu / ngân sách / size / mục đích dùng nhé!");
+        }
+
+        if (coYDinhTimSp && !khop.isEmpty() && !rang.coRang() && khop.get(0).diem < 80 && !sanPhamManh) {
+            SanPhamIdx top = khop.get(0).sp;
+            String goiYTen = !top.hang.isBlank() ? top.hang : top.ten;
+            return KetQuaBot.text("Mình thấy bạn đang quan tâm tới \"" + goiYTen + "\".\n"
+                    + "Bạn cho mình thêm thông tin để lọc chính xác hơn nhé:\n"
+                    + "• Ngân sách khoảng bao nhiêu?\n"
+                    + "• Size chân bạn?\n"
+                    + "• Màu yêu thích?\n"
+                    + "Ví dụ: \"" + goiYTen + " dưới 2 triệu size 42\"");
+        }
+
+        // 6. Tìm / gợi ý sản phẩm
         if (!khop.isEmpty() || rang.coRang() || goiY) {
             return traLoiSanPham(s, khop, rang, sps, sanPhamManh, goiY, ls, tokens);
         }
 
-        // ---- 6. Ý định yếu / còn lại
+        // 7. Ý định yếu còn lại
         if (y != null && y.diem >= 1) {
             if (y.loai == Loai.SIZE) {
-                return "📏 Để chọn size, bạn có thể dùng tính năng \"AI đo size\" ở trang chi tiết sản phẩm, "
+                return KetQuaBot.text("📏 Để chọn size, bạn có thể dùng tính năng \"AI đo size\" ở trang chi tiết sản phẩm, "
                         + "hoặc cho mình biết chiều dài bàn chân (ví dụ \"chân dài 26cm\") để mình gợi ý ngay. "
-                        + "Mẹo: chân bè nên chọn lớn hơn nửa size.";
+                        + "Mẹo: chân bè nên chọn lớn hơn nửa size.");
             }
-            if (y.loai == Loai.DON_HANG) return traLoiDonHang(raw, khachHangId);
+            if (y.loai == Loai.DON_HANG) return KetQuaBot.text(traLoiDonHang(raw, khachHangId));
             if (y.loai == Loai.VAN_CHUYEN) {
-                return "🚚 Phí ship được tính theo địa chỉ nhận hàng và hiển thị ở bước Thanh toán. "
-                        + "Dùng mã Freeship ở mục Khuyến mãi để được miễn phí vận chuyển nhé.";
+                return KetQuaBot.text("🚚 Phí ship được tính theo địa chỉ nhận hàng và hiển thị ở bước Thanh toán. "
+                        + "Dùng mã Freeship ở mục Khuyến mãi để được miễn phí vận chuyển nhé.");
             }
             if (y.loai == Loai.DOI_TRA) {
-                return "🔁 FShop hỗ trợ đổi trả trong 7 ngày nếu sản phẩm có lỗi. Gõ \"gặp nhân viên\" để được hỗ trợ nhanh nhé.";
+                return KetQuaBot.text("🔁 FShop hỗ trợ đổi trả trong 7 ngày nếu sản phẩm có lỗi. Gõ \"gặp nhân viên\" để được hỗ trợ nhanh nhé.");
             }
             if (y.loai == Loai.THANH_TOAN) {
-                return "💳 Bạn có thể thanh toán khi nhận hàng (COD) hoặc chuyển khoản qua SePay ở bước Thanh toán nhé.";
+                return KetQuaBot.text("💳 Bạn có thể thanh toán khi nhận hàng (COD) hoặc chuyển khoản qua SePay ở bước Thanh toán nhé.");
             }
         }
 
-        if (coGiongTimSp) {
-            return "Bạn cho mình biết tên hoặc thương hiệu giày (ví dụ: Nike, Adidas, Puma, Converse), "
+        if (coYDinhTimSp) {
+            return KetQuaBot.text("Bạn cho mình biết tên hoặc thương hiệu giày (ví dụ: Nike, Adidas, Puma, Converse), "
                     + "kèm ngân sách / size / màu nếu có (ví dụ \"giày Nike dưới 2 triệu size 42\") "
-                    + "để mình tra giá và tình trạng hàng nhé 👟";
+                    + "để mình tra giá và tình trạng hàng nhé 👟");
         }
 
-        if (coCum(s, "xin chao", "chao", "hello", "hi", "alo", "shop oi", "hey")) return loiChao(tenKhach);
+        if (coCum(s, "xin chao", "chao", "hello", "hi", "alo", "shop oi", "hey")) {
+            return KetQuaBot.text(loiChao(tenKhach));
+        }
 
-        // ---- 7. Không hiểu: lần 2 trở đi thì chủ động mời gặp nhân viên
+        // 8. Không hiểu → sau 2 lần mời gặp nhân viên
         int soLanKhongHieu = 0;
         for (int i = ls.size() - 1; i >= 0 && soLanKhongHieu < 2; i--) {
             LichSu m = ls.get(i);
@@ -313,21 +340,20 @@ public final class ChatBotEngine {
             }
         }
         if (soLanKhongHieu >= 1) {
-            return MO_DAU_KHONG_HIEU + " 😅 — để được hỗ trợ chính xác nhất, "
-                    + "bạn gõ \"gặp nhân viên\" để mình chuyển cho nhân viên FShop nhé!";
+            return KetQuaBot.text(MO_DAU_KHONG_HIEU + " 😅 — để được hỗ trợ chính xác nhất, "
+                    + "bạn gõ \"gặp nhân viên\" để mình chuyển cho nhân viên FShop nhé!");
         }
-        return MO_DAU_KHONG_HIEU + " 😅\n"
+        return KetQuaBot.text(MO_DAU_KHONG_HIEU + " 😅\n"
                 + "Bạn có thể hỏi về: giá/size/màu sản phẩm, đơn hàng của bạn, vận chuyển, đổi trả, thanh toán, khuyến mãi.\n"
-                + "Hoặc gõ \"gặp nhân viên\" để được hỗ trợ trực tiếp.";
+                + "Hoặc gõ \"gặp nhân viên\" để được hỗ trợ trực tiếp.");
     }
 
     /* ====================================================================== */
     /*                              TRẢ LỜI SẢN PHẨM                          */
     /* ====================================================================== */
 
-    private String traLoiSanPham(String s, List<Diem> khop, Rang rang, List<SanPhamIdx> tatCa,
-                                 boolean sanPhamManh, boolean goiY, List<LichSu> ls, List<String> tokens) {
-        // Tập ứng viên ban đầu: sản phẩm khớp tên/hãng/danh mục; nếu không nêu tên → toàn bộ shop.
+    private KetQuaBot traLoiSanPham(String s, List<Diem> khop, Rang rang, List<SanPhamIdx> tatCa,
+                                    boolean sanPhamManh, boolean goiY, List<LichSu> ls, List<String> tokens) {
         List<SanPhamIdx> coSo = new ArrayList<>();
         Map<Long, Integer> diemTheoId = new LinkedHashMap<>();
         for (Diem d : khop) {
@@ -337,50 +363,36 @@ public final class ChatBotEngine {
         boolean khongNeuTen = coSo.isEmpty();
         if (khongNeuTen) coSo.addAll(tatCa);
 
-        // Áp bộ lọc giá / size / màu
         List<SanPhamIdx> loc = new ArrayList<>();
         for (SanPhamIdx sp : coSo) {
             if (rang.phuHop(sp)) loc.add(sp);
         }
 
-        // Sắp xếp
         Comparator<SanPhamIdx> theoLienQuan = Comparator
                 .comparingInt((SanPhamIdx sp) -> -diemTheoId.getOrDefault(sp.id, 0))
                 .thenComparing(sp -> sp.tonTong > 0 ? 0 : 1)
                 .thenComparing(sp -> sp.giaMin == null ? BigDecimal.valueOf(Long.MAX_VALUE) : sp.giaMin);
-        Comparator<SanPhamIdx> cmp = theoLienQuan;
+
         if (rang.reNhat) {
-            cmp = Comparator.comparing((SanPhamIdx sp) -> sp.tonTong > 0 ? 0 : 1)
-                    .thenComparing(sp -> sp.giaMin == null ? BigDecimal.valueOf(Long.MAX_VALUE) : sp.giaMin);
+            loc.sort(Comparator.comparing(sp -> sp.giaMin == null ? BigDecimal.valueOf(Long.MAX_VALUE) : sp.giaMin));
         } else if (rang.datNhat) {
-            cmp = Comparator.comparing((SanPhamIdx sp) -> sp.tonTong > 0 ? 0 : 1)
-                    .thenComparing((SanPhamIdx sp) -> sp.giaMax == null ? BigDecimal.ZERO : sp.giaMax,
-                            Comparator.reverseOrder());
+            loc.sort(Comparator.comparing((SanPhamIdx sp) -> sp.giaMax == null ? BigDecimal.ZERO : sp.giaMax).reversed());
         } else if (rang.moiNhat) {
-            cmp = Comparator.comparing((SanPhamIdx sp) -> sp.ngayTao == null ? LocalDateTime.MIN : sp.ngayTao,
-                    Comparator.reverseOrder());
-        } else if (khongNeuTen) {
-            // Hỏi chung chung (chỉ có giá/size/màu hoặc xin gợi ý): ưu tiên còn hàng rồi giá tăng dần
-            cmp = Comparator.comparing((SanPhamIdx sp) -> sp.tonTong > 0 ? 0 : 1)
-                    .thenComparing(sp -> sp.giaMin == null ? BigDecimal.valueOf(Long.MAX_VALUE) : sp.giaMin);
+            loc.sort(Comparator.comparing((SanPhamIdx sp) -> sp.ngayTao == null ? LocalDateTime.MIN : sp.ngayTao).reversed());
+        } else {
+            loc.sort(theoLienQuan);
         }
-        loc.sort(cmp);
 
-        // Không có sản phẩm nào đúng bộ lọc → đưa phương án gần nhất
         if (loc.isEmpty()) {
-            return khongCoKetQua(coSo, rang, khongNeuTen);
+            return KetQuaBot.text(khongCoKetQua(coSo, rang, khongNeuTen));
         }
 
-        // Chỉ 1 sản phẩm rõ ràng → trả lời chi tiết
-        boolean motSpTheoTen = loc.size() == 1 && !khop.isEmpty()
-                && khop.stream().anyMatch(d -> d.sp.id == loc.get(0).id && d.tenHoacHang);
-        boolean chiTiet = motSpTheoTen
-                || (sanPhamManh && !khop.isEmpty() && khop.get(0).diem >= 100
-                && khop.get(0).sp.tenTokens.size() >= 2
+        // Chi tiết 1 sản phẩm khi match mạnh
+        boolean chiTiet = !khongNeuTen && (sanPhamManh && !khop.isEmpty() && khop.get(0).diem >= 100
                 && (khop.size() == 1 || khop.get(1).diem < 100));
-        if (chiTiet && !khongNeuTen) {
+        if (chiTiet) {
             SanPhamIdx sp = loc.get(0);
-            return chiTietSanPham(sp, rang, s);
+            return KetQuaBot.of(chiTietSanPham(sp, rang, s), List.of(sp));
         }
 
         StringBuilder sb = new StringBuilder();
@@ -398,9 +410,12 @@ public final class ChatBotEngine {
         } else {
             sb.append("Mình tìm được các sản phẩm phù hợp 👟\n");
         }
+
+        List<SanPhamIdx> top = new ArrayList<>();
         int dem = 0;
         for (SanPhamIdx sp : loc) {
             if (dem++ >= 4) break;
+            top.add(sp);
             sb.append('\n').append(dongSanPham(sp, rang));
         }
         if (loc.size() > 4) {
@@ -413,7 +428,7 @@ public final class ChatBotEngine {
         if (goiY && khongNeuTen && !rang.coRang()) {
             sb.append("\nBạn cho mình biết ngân sách, size hoặc màu yêu thích để mình lọc chính xác hơn nhé.");
         }
-        return sb.toString();
+        return KetQuaBot.of(sb.toString(), top);
     }
 
     private String dongSanPham(SanPhamIdx sp, Rang rang) {
@@ -468,11 +483,7 @@ public final class ChatBotEngine {
         }
         List<String> maus = mauConHang(sp);
         if (!maus.isEmpty()) sb.append("\n🎨 Màu: ").append(noiGon(maus, 8));
-        if (!sp.chatLieu.isBlank() && coCum(s, "chat lieu", "lam bang", "da that", "vai")) {
-            sb.append("\n🧵 Chất liệu: ").append(sp.chatLieu);
-        } else if (!sp.chatLieu.isBlank()) {
-            sb.append("\n🧵 Chất liệu: ").append(sp.chatLieu);
-        }
+        if (!sp.chatLieu.isBlank()) sb.append("\n🧵 Chất liệu: ").append(sp.chatLieu);
         if (!sp.xuatXu.isBlank()) sb.append("\n🌏 Xuất xứ: ").append(sp.xuatXu);
         sb.append("\n\nBạn vào trang Sản phẩm để chọn size/màu và thêm vào giỏ nhé! "
                 + "(Giá khuyến mãi nếu có sẽ hiện ở trang sản phẩm.)");
@@ -500,7 +511,6 @@ public final class ChatBotEngine {
         }
         sb.append("Hiện FShop chưa có mẫu nào ").append(moTa.isEmpty() ? "đúng yêu cầu của bạn" : moTa).append(" 😅");
 
-        // Gần nhất: bỏ lần lượt ràng buộc cho đến khi có kết quả
         List<SanPhamIdx> gan = new ArrayList<>();
         String goiYBot = "";
         Rang b1 = rang.boSize();
@@ -537,26 +547,44 @@ public final class ChatBotEngine {
         return kq;
     }
 
-    private String goiYSizeTheoChan(double cm, List<Diem> khop, Rang rang, List<SanPhamIdx> tatCa) {
-        int size = (int) Math.round((cm + 1.5) * 1.5);
+    private KetQuaBot goiYSizeTheoChan(double cm, List<Diem> khop, Rang rang, List<SanPhamIdx> tatCa) {
+        // Công thức gần đúng phổ biến: size ≈ cm * 1.5 (EUR)
+        int sizeGoiY = (int) Math.round(cm * 1.5);
+        if (sizeGoiY < 35) sizeGoiY = 35;
+        if (sizeGoiY > 47) sizeGoiY = 47;
+
         StringBuilder sb = new StringBuilder();
-        sb.append("📏 Chân dài khoảng ").append(chuoiSo(cm)).append(" cm thường hợp size ").append(size)
-                .append(" (đo từ gót đến ngón dài nhất).\n")
-                .append("• Chân bè / thích đi rộng: chọn size ").append(size + 1).append(" cho thoải mái.\n")
-                .append("• Size giữa các hãng có thể lệch ±0,5 nên bạn xem thêm bảng size ở trang sản phẩm nhé.");
-        if (!khop.isEmpty() && khop.get(0).diem >= 100) {
-            SanPhamIdx sp = khop.get(0).sp;
-            int ton = 0;
-            for (BienThe b : sp.bienThe) if (b.sizeN.equals(String.valueOf(size))) ton += b.ton;
-            sb.append("\n\n").append(sp.ten).append(ton > 0
-                    ? " hiện còn size " + size + " (" + ton + " đôi) ✅"
-                    : " hiện hết size " + size + " ❌");
+        sb.append("📏 Với chiều dài bàn chân khoảng ").append(chuoiSo(cm)).append(" cm, "
+                + "mình gợi ý size khoảng ").append(sizeGoiY).append(" (tham khảo).\n");
+        sb.append("• Chân bè / rộng: nên +0.5 size.\n");
+        sb.append("• Chân thon: có thể giữ nguyên hoặc −0.5 size.\n");
+
+        Rang r2 = rang.copy();
+        r2.size = String.valueOf(sizeGoiY);
+
+        List<SanPhamIdx> ungVien = new ArrayList<>();
+        if (!khop.isEmpty() && khop.get(0).diem >= 60) {
+            for (Diem d : khop) if (r2.phuHop(d.sp) && d.sp.tonTong > 0) ungVien.add(d.sp);
         }
-        return sb.toString();
+        if (ungVien.isEmpty()) {
+            for (SanPhamIdx sp : tatCa) {
+                if (r2.phuHop(sp) && sp.tonTong > 0) ungVien.add(sp);
+                if (ungVien.size() >= 4) break;
+            }
+        }
+        if (!ungVien.isEmpty()) {
+            sb.append("\nMột số mẫu còn size ").append(sizeGoiY).append(":");
+            List<SanPhamIdx> top = ungVien.stream().limit(4).toList();
+            for (SanPhamIdx sp : top) sb.append('\n').append(dongSanPham(sp, r2));
+            return KetQuaBot.of(sb.toString(), top);
+        }
+        sb.append("\nHiện chưa thấy mẫu nào còn đúng size này. Bạn thử hỏi \"giày size ")
+                .append(sizeGoiY).append("\" hoặc gõ \"gặp nhân viên\" nhé.");
+        return KetQuaBot.text(sb.toString());
     }
 
     /* ====================================================================== */
-    /*                                TRA ĐƠN HÀNG                            */
+    /*                              ĐƠN HÀNG                                  */
     /* ====================================================================== */
 
     private static final Pattern MA_DON = Pattern.compile("(?i)\\b[a-z]{0,3}\\d{5,}\\b");
@@ -564,79 +592,48 @@ public final class ChatBotEngine {
 
     private String traLoiDonHang(String raw, Long khachHangId) {
         if (khachHangId == null) {
-            return "📦 Bạn vui lòng đăng nhập để mình tra cứu đơn hàng giúp nhé. "
-                    + "Sau khi đăng nhập, bạn cũng có thể xem toàn bộ đơn ở mục \"Đơn hàng\".";
+            return "Để tra cứu đơn hàng, bạn vui lòng đăng nhập trước nhé. "
+                    + "Sau khi đăng nhập, gõ \"đơn hàng của tôi\" hoặc gửi mã đơn (HD...) để mình kiểm tra.";
         }
         Matcher m = MA_DON.matcher(raw);
-        int thu = 0;
-        while (m.find() && thu++ < 2) {
-            Optional<DonHangIdx> d = nguon.donTheoMa(khachHangId, m.group().toUpperCase(Locale.ROOT));
-            if (d.isPresent()) return chiTietDon(d.get());
+        if (m.find()) {
+            String ma = m.group().toUpperCase(Locale.ROOT);
+            return nguon.donTheoMa(khachHangId, ma)
+                    .map(this::chiTietDon)
+                    .orElse("Không tìm thấy đơn " + ma + " thuộc tài khoản của bạn. "
+                            + "Kiểm tra lại mã hoặc gõ \"đơn hàng của tôi\" để xem danh sách nhé.");
         }
-        List<DonHangIdx> ds = nguon.donCuaKhach(khachHangId, 3);
-        if (ds == null || ds.isEmpty()) {
-            return "📦 Mình chưa thấy đơn hàng nào của bạn. Bạn có thể chọn sản phẩm và đặt hàng ngay nhé!";
+        List<DonHangIdx> ds = nguon.donCuaKhach(khachHangId, 5);
+        if (ds.isEmpty()) {
+            return "Bạn chưa có đơn hàng nào trên hệ thống. "
+                    + "Khi đặt hàng xong, gõ \"đơn hàng của tôi\" để theo dõi nhé!";
         }
-        if (ds.size() == 1) return chiTietDon(ds.get(0));
         StringBuilder sb = new StringBuilder("📦 Các đơn gần đây của bạn:\n");
         for (DonHangIdx d : ds) {
-            sb.append("\n• ").append(d.ma).append(" — ").append(nhanTrangThai(d.trangThai));
-            if (d.tong != null) sb.append(" — ").append(tien(d.tong));
-            if (d.ngayLap != null) sb.append(" (").append(d.ngayLap.format(NGAY)).append(')');
+            sb.append("\n• ").append(d.ma)
+                    .append(" — ").append(d.trangThai == null ? "—" : d.trangThai)
+                    .append(" — ").append(d.tong == null ? "—" : tien(d.tong));
+            if (d.ngayLap != null) sb.append(" (").append(NGAY.format(d.ngayLap)).append(')');
         }
-        sb.append("\n\nGửi mã đơn (ví dụ ").append(ds.get(0).ma).append(") để mình báo chi tiết, "
-                + "hoặc xem đầy đủ ở mục \"Đơn hàng\".");
+        sb.append("\n\nGửi mã đơn cụ thể (ví dụ HD12345) để xem chi tiết hơn nhé.");
         return sb.toString();
     }
 
     private String chiTietDon(DonHangIdx d) {
-        StringBuilder sb = new StringBuilder("📦 Đơn ").append(d.ma).append(":\n");
-        sb.append("• Trạng thái: ").append(nhanTrangThai(d.trangThai));
-        if (d.tong != null) sb.append("\n• Tổng thanh toán: ").append(tien(d.tong));
-        if (d.ngayLap != null) sb.append("\n• Ngày đặt: ").append(d.ngayLap.format(NGAY));
-        String t = d.trangThai == null ? "" : d.trangThai.trim().toUpperCase(Locale.ROOT);
-        switch (t) {
-            case "CHO_XAC_NHAN":
-                sb.append("\n\nĐơn đang chờ FShop xác nhận, bạn yên tâm nhé.");
-                break;
-            case "CHO_THANH_TOAN":
-                sb.append("\n\nĐơn đang chờ thanh toán — bạn hoàn tất chuyển khoản để FShop xử lý đơn nhé.");
-                break;
-            case "DANG_GIAO":
-                sb.append("\n\nĐơn đang trên đường giao, bạn chú ý điện thoại nhé 🚚");
-                break;
-            case "DA_GIAO":
-                sb.append("\n\nNếu đã nhận hàng, bạn vào mục \"Đơn hàng\" bấm xác nhận đã nhận. "
-                        + "Sản phẩm lỗi được đổi trả trong 7 ngày.");
-                break;
-            default:
-                break;
-        }
-        sb.append("\nCần hỗ trợ thêm về đơn này, gõ \"gặp nhân viên\" nhé.");
+        StringBuilder sb = new StringBuilder();
+        sb.append("📦 Đơn ").append(d.ma).append('\n');
+        sb.append("Trạng thái: ").append(d.trangThai == null ? "—" : d.trangThai).append('\n');
+        if (d.tong != null) sb.append("Tổng: ").append(tien(d.tong)).append('\n');
+        if (d.ngayLap != null) sb.append("Ngày lập: ").append(NGAY.format(d.ngayLap)).append('\n');
+        sb.append("\nCần hỗ trợ thêm về đơn này, gõ \"gặp nhân viên\" kèm mã đơn nhé.");
         return sb.toString();
     }
 
-    static String nhanTrangThai(String t) {
-        if (t == null) return "Đang cập nhật";
-        switch (t.trim().toUpperCase(Locale.ROOT)) {
-            case "CHO_XAC_NHAN": return "Chờ xác nhận";
-            case "CHO_THANH_TOAN": return "Chờ thanh toán";
-            case "DA_XAC_NHAN": return "Đã xác nhận";
-            case "DANG_CHUAN_BI": return "Đang chuẩn bị hàng";
-            case "DANG_GIAO": return "Đang giao";
-            case "DA_GIAO": return "Đã giao";
-            case "DA_THANH_TOAN": return "Đã thanh toán";
-            case "DA_HUY": return "Đã hủy";
-            case "HOAN_THANH": return "Hoàn thành";
-            default: return t.replace('_', ' ').toLowerCase(Locale.ROOT);
-        }
-    }
-
     /* ====================================================================== */
-    /*                              HIỂU Ý ĐỊNH                               */
+    /*                              Ý ĐỊNH                                    */
     /* ====================================================================== */
 
-    enum Loai {
+    private enum Loai {
         VAN_CHUYEN, DOI_TRA, THANH_TOAN, HUY_DON, DON_HANG, CHINH_HANG, KHUYEN_MAI, DIA_CHI, SIZE,
         BAO_QUAN, TAI_KHOAN, TU_VAN
     }
@@ -656,8 +653,8 @@ public final class ChatBotEngine {
     private static final class TuKhoa {
         final Loai loai;
         final boolean chinhSach;
-        final String[] manh;   // mỗi lần khớp +3
-        final String[] yeu;    // mỗi lần khớp +1
+        final String[] manh;
+        final String[] yeu;
 
         TuKhoa(Loai loai, boolean chinhSach, String[] manh, String[] yeu) {
             this.loai = loai;
@@ -739,14 +736,14 @@ public final class ChatBotEngine {
     }
 
     /* ====================================================================== */
-    /*                           TÌM SẢN PHẨM + BỘ LỌC                        */
+    /*                              TÌM SẢN PHẨM + SYNONYM                    */
     /* ====================================================================== */
 
     private static final class Diem {
         final SanPhamIdx sp;
         final int diem;
         final int soTuTrungTen;
-        final boolean tenHoacHang; // khớp theo tên / mã / thương hiệu (không phải chỉ khớp danh mục)
+        final boolean tenHoacHang;
 
         Diem(SanPhamIdx sp, int diem, int soTuTrungTen, boolean tenHoacHang) {
             this.sp = sp;
@@ -766,11 +763,47 @@ public final class ChatBotEngine {
             "vnd", "dong", "d", "cm", "kg", "ve", "tai", "vao", "ra", "lam", "bi", "se", "dang", "nen", "hay", "or",
             "hoac", "cung", "luon", "them", "nua", "lai", "khac", "tot", "dep", "ok", "oke"));
 
+    /** Đồng nghĩa / mục đích sử dụng. */
+    private static final Map<String, List<String>> SYNONYM = Map.ofEntries(
+            Map.entry("chay bo", List.of("running", "chay", "run", "jogging", "the thao")),
+            Map.entry("da banh", List.of("football", "soccer", "futsal", "bong da", "san co", "da bong")),
+            Map.entry("bong ro", List.of("basketball", "bongro")),
+            Map.entry("di hoc", List.of("hoc sinh", "sinh vien", "daily", "hang ngay")),
+            Map.entry("di lam", List.of("cong so", "office", "lich su")),
+            Map.entry("the thao", List.of("sport", "training", "tap luyen")),
+            Map.entry("cao cap", List.of("premium", "hang hieu", "xin", "dat")),
+            Map.entry("re", List.of("gia re", "sinh vien", "hoc sinh", "tiet kiem", "binh dan")),
+            Map.entry("nike", List.of("nik", "nai ki", "nai")),
+            Map.entry("adidas", List.of("adi", "adiddas", "addidas")),
+            Map.entry("puma", List.of("pum")),
+            Map.entry("converse", List.of("conve", "cvs", "all star")),
+            Map.entry("vans", List.of("van"))
+    );
+
+    private static List<String> moRongToken(List<String> tokens) {
+        Set<String> kq = new LinkedHashSet<>(tokens);
+        String joined = String.join(" ", tokens);
+        for (var e : SYNONYM.entrySet()) {
+            if (joined.contains(e.getKey()) || tokens.contains(e.getKey())) {
+                kq.addAll(e.getValue());
+            }
+            for (String v : e.getValue()) {
+                if (tokens.contains(v)) {
+                    kq.add(e.getKey());
+                    kq.addAll(e.getValue());
+                }
+            }
+        }
+        return new ArrayList<>(kq);
+    }
+
     private List<Diem> timSanPham(String s, List<String> tokens, List<SanPhamIdx> sps) {
         List<String> tuKhoa = new ArrayList<>();
         for (String t : tokens) {
             if (t.length() >= 2 && !TU_BO_QUA.contains(t) && !t.matches("\\d+")) tuKhoa.add(t);
         }
+        tuKhoa = moRongToken(tuKhoa);
+
         String khung = " " + s + " ";
         List<Diem> kq = new ArrayList<>();
         for (SanPhamIdx sp : sps) {
@@ -799,12 +832,23 @@ public final class ChatBotEngine {
                     diem += 30;
                     tenHoacHang = true;
                 } else if (khopTu(t, sp.danhMucTokens)) {
-                    diem += 15;
+                    diem += 18;
                 }
             }
-            if (diem >= 25) kq.add(new Diem(sp, diem, trungTen, tenHoacHang));
+
+            // Ưu tiên còn hàng & nhiều biến thể
+            if (sp.tonTong > 0) diem += 8;
+            else diem -= 15;
+            if (sp.bienThe.size() >= 3) diem += 3;
+
+            if (diem >= 20) {
+                kq.add(new Diem(sp, diem, trungTen, tenHoacHang));
+            }
         }
-        kq.sort(Comparator.comparingInt((Diem d) -> -d.diem));
+        kq.sort(Comparator
+                .comparingInt((Diem d) -> -d.diem)
+                .thenComparing(d -> d.sp.tonTong > 0 ? 0 : 1)
+                .thenComparing(d -> d.sp.giaMin == null ? BigDecimal.valueOf(Long.MAX_VALUE) : d.sp.giaMin));
         return kq;
     }
 
@@ -826,10 +870,13 @@ public final class ChatBotEngine {
     }
 
     private static boolean dangBan(SanPhamIdx sp) {
-        return true; // lọc trạng thái đã làm ở ChatBotService khi dựng chỉ mục
+        return true;
     }
 
-    /** Ràng buộc giá / size / màu / sắp xếp rút ra từ câu hỏi. */
+    /* ====================================================================== */
+    /*                              RÀNG BUỘC (GIÁ / SIZE / MÀU)              */
+    /* ====================================================================== */
+
     static final class Rang {
         BigDecimal giaMin;
         BigDecimal giaMax;
@@ -861,7 +908,7 @@ public final class ChatBotEngine {
                 } else if (coGia()) {
                     continue;
                 }
-                if ((size != null || mauN != null) && b.ton <= 0) continue; // phải còn hàng đúng size/màu
+                if ((size != null || mauN != null) && b.ton <= 0) continue;
                 return true;
             }
             return false;
@@ -917,22 +964,18 @@ public final class ChatBotEngine {
     private Rang phanTichRang(String raw, String s, List<String> tokens, List<SanPhamIdx> sps) {
         Rang r = new Rang();
         String nhe = nhe(raw);
-        String conLai = nhe;
+        phanTichGia(nhe, r);
 
-        // ----- GIÁ
-        conLai = phanTichGia(nhe, r);
-
-        // ----- SIZE: "size 42", "sz42", "cỡ 42", "số 42", hoặc số trần 35-47 không thuộc giá
-        Matcher ms = Pattern.compile("\\b(?:size|sz|co|so)\\s*(\\d{2}(?:[.,]5)?)\\b").matcher(conLai);
+        Matcher ms = Pattern.compile("\\b(?:size|sz|co|so)\\s*(\\d{2}(?:[.,]5)?)\\b").matcher(nhe);
         if (ms.find()) {
             r.size = chuanHoaSize(ms.group(1));
         } else {
-            Matcher m2 = Pattern.compile("\\b(\\d{2}(?:[.,]5)?)\\s*(?:size|sz)\\b").matcher(conLai);
+            Matcher m2 = Pattern.compile("\\b(\\d{2}(?:[.,]5)?)\\s*(?:size|sz)\\b").matcher(nhe);
             if (m2.find()) {
                 r.size = chuanHoaSize(m2.group(1));
             } else {
                 Matcher m3 = Pattern.compile("(?<![\\d.,])(\\d{2}(?:[.,]5)?)(?![\\d.,])(?!\\s*(?:cm|mm|k\\b|tr\\b|trieu|nghin|ngan|%|d\\b|dong|vnd|ngay))")
-                        .matcher(conLai);
+                        .matcher(nhe);
                 while (m3.find()) {
                     double v = Double.parseDouble(m3.group(1).replace(',', '.'));
                     if (v >= 35 && v <= 47) {
@@ -943,7 +986,6 @@ public final class ChatBotEngine {
             }
         }
 
-        // ----- MÀU: chỉ coi là màu khi đứng sau "màu"/"giày"/tên hãng/tên sản phẩm, hoặc đứng cuối câu
         Set<String> tuDoiTuong = new HashSet<>(Arrays.asList("mau", "giay", "sneaker", "doi"));
         for (SanPhamIdx sp : sps) {
             tuDoiTuong.addAll(sp.hangTokens);
@@ -953,13 +995,9 @@ public final class ChatBotEngine {
             String t = tokens.get(i);
             if (!TU_MAU.contains(t)) continue;
             String truoc = i > 0 ? tokens.get(i - 1) : "";
-            boolean laMau;
-            // "den"/"do" trùng với "đến"/"đo": chỉ nhận là màu khi đứng ngay sau "màu"/"giày"/tên hãng/tên sản phẩm.
-            // Các màu khác cũng cần ngữ cảnh đó (tránh "cảm ơn" bị hiểu thành màu cam).
-            laMau = tuDoiTuong.contains(truoc);
-            if (laMau) {
+            if (tuDoiTuong.contains(truoc)) {
                 String day = t;
-                if ((t.equals("xanh")) && i + 1 < tokens.size()
+                if (t.equals("xanh") && i + 1 < tokens.size()
                         && Set.of("duong", "la", "navy", "reu").contains(tokens.get(i + 1))) {
                     day = t + " " + tokens.get(i + 1);
                 }
@@ -969,14 +1007,9 @@ public final class ChatBotEngine {
             }
         }
 
-        // ----- SẮP XẾP
-        String khung = " " + s + " ";
         r.reNhat = coCum(s, "re nhat", "gia re", "tiet kiem", "re re", "gia mem", "binh dan");
         r.datNhat = coCum(s, "dat nhat", "cao cap", "hang sang", "flagship", "mac nhat", "dat tien nhat");
         r.moiNhat = coCum(s, "moi nhat", "moi ve", "hang moi", "new arrival", "vua ve");
-        if (khung.contains(" re hon ") || khung.contains(" thap hon ")) {
-            // "rẻ hơn" là so sánh, không phải "rẻ nhất": giữ nguyên, để bộ lọc giá xử lý
-        }
         return r;
     }
 
@@ -1006,189 +1039,153 @@ public final class ChatBotEngine {
         }
     }
 
-    /** Điền giá vào r; trả về chuỗi đã loại phần giá (để tìm size không nhầm). */
     private static String phanTichGia(String nhe, Rang r) {
         List<GiaTim> ds = new ArrayList<>();
-
-        Matcher m = GIA_TRIEU.matcher(nhe);
-        while (m.find()) {
-            BigDecimal tr = new BigDecimal(m.group(1).replace(',', '.'));
-            BigDecimal v = tr.multiply(BigDecimal.valueOf(1_000_000));
-            if (m.group(3) != null) {
-                String d = m.group(3);
-                // "2tr5" = 2,5 triệu ; "2tr500" = 2,5 triệu ; "1 trieu 2" = 1,2 triệu
-                BigDecimal them = d.length() == 1 ? BigDecimal.valueOf(Long.parseLong(d) * 100_000L)
-                        : d.length() == 2 ? BigDecimal.valueOf(Long.parseLong(d) * 10_000L)
-                        : BigDecimal.valueOf(Long.parseLong(d) * 1_000L);
-                v = v.add(them);
-            }
-            ds.add(new GiaTim(v, m.start(), m.end()));
+        Matcher m1 = GIA_TRIEU.matcher(nhe);
+        while (m1.find()) {
+            double v = Double.parseDouble(m1.group(1).replace(',', '.'));
+            if (m1.group(3) != null) v += Double.parseDouble(m1.group(3)) / 1000.0;
+            ds.add(new GiaTim(BigDecimal.valueOf(v * 1_000_000L), m1.start(), m1.end()));
         }
-        m = GIA_NGHIN.matcher(nhe);
-        while (m.find()) {
-            if (trungVung(ds, m.start(), m.end())) continue;
-            BigDecimal v = new BigDecimal(m.group(1).replace(',', '.')).multiply(BigDecimal.valueOf(1000));
-            ds.add(new GiaTim(v, m.start(), m.end()));
+        Matcher m2 = GIA_NGHIN.matcher(nhe);
+        while (m2.find()) {
+            if (trungVung(ds, m2.start(), m2.end())) continue;
+            double v = Double.parseDouble(m2.group(1).replace(',', '.'));
+            ds.add(new GiaTim(BigDecimal.valueOf(v * 1_000L), m2.start(), m2.end()));
         }
-        m = GIA_SO_DAY.matcher(nhe);
-        while (m.find()) {
-            if (trungVung(ds, m.start(), m.end())) continue;
-            String so = m.group(1).replace(".", "").replace(",", "");
-            long v = Long.parseLong(so);
-            if (v >= 100_000L) ds.add(new GiaTim(BigDecimal.valueOf(v), m.start(), m.end()));
+        Matcher m3 = GIA_SO_DAY.matcher(nhe);
+        while (m3.find()) {
+            if (trungVung(ds, m3.start(), m3.end())) continue;
+            String so = m3.group(1).replace(".", "").replace(",", "");
+            try {
+                ds.add(new GiaTim(new BigDecimal(so), m3.start(), m3.end()));
+            } catch (Exception ignored) {}
         }
-        // "dưới 500", "trên 2000": số trần sau từ chỉ chiều → nghìn đồng
-        Matcher mb = Pattern.compile("\\b(duoi|tren|toi da|khong qua|it nhat|toi thieu)\\s+(\\d{3,4})\\b(?!\\s*(?:k|tr|trieu))").matcher(nhe);
-        while (mb.find()) {
-            if (trungVung(ds, mb.start(2), mb.end(2))) continue;
-            ds.add(new GiaTim(BigDecimal.valueOf(Long.parseLong(mb.group(2)) * 1000L), mb.start(2), mb.end(2)));
-        }
-        if (ds.isEmpty()) return nhe;
         ds.sort(Comparator.comparingInt(g -> g.bat));
 
-        String truocDau = nhe.substring(0, ds.get(0).bat);
-        boolean duoi = Pattern.compile("(duoi|toi da|khong qua|nho hon|re hon|thap hon|<|toi \\d|khong vuot)\\s*$")
-                .matcher(truocDau.trim().isEmpty() ? "" : truocDau.stripTrailing()).find()
-                || Pattern.compile("(duoi|toi da|khong qua|nho hon|re hon|thap hon|<|khong vuot)[^0-9]{0,12}$").matcher(truocDau).find();
-        boolean tren = Pattern.compile("(tren|it nhat|toi thieu|lon hon|cao hon|tro len|>|tu)\\s*$")
-                .matcher(truocDau.stripTrailing()).find()
-                || Pattern.compile("(tren|it nhat|toi thieu|lon hon|cao hon|>)[^0-9]{0,12}$").matcher(truocDau).find();
+        String khung = " " + nhe + " ";
+        if (ds.isEmpty()) return nhe;
 
-        if (ds.size() >= 2) {
-            BigDecimal a = ds.get(0).gia;
-            BigDecimal b = ds.get(1).gia;
-            r.giaMin = a.min(b);
-            r.giaMax = a.max(b);
+        if (ds.size() >= 2 && (khung.contains(" tu ") || khung.contains(" den ") || khung.contains(" - "))) {
+            r.giaMin = ds.get(0).gia.min(ds.get(1).gia);
+            r.giaMax = ds.get(0).gia.max(ds.get(1).gia);
         } else {
-            BigDecimal v = ds.get(0).gia;
-            String sau = nhe.substring(ds.get(0).ket).stripLeading();
-            if (sau.startsWith("tro len") || sau.startsWith("tro xuong")) {
-                if (sau.startsWith("tro len")) r.giaMin = v;
-                else r.giaMax = v;
-            } else if (duoi) {
-                r.giaMax = v;
-            } else if (tren) {
-                r.giaMin = v;
+            GiaTim g = ds.get(0);
+            String truoc = nhe.substring(Math.max(0, g.bat - 12), g.bat);
+            if (truoc.contains("duoi") || truoc.contains("max") || truoc.contains("<") || truoc.contains("re hon")) {
+                r.giaMax = g.gia;
+            } else if (truoc.contains("tren") || truoc.contains("tu ") || truoc.contains(">") || truoc.contains("dat hon")) {
+                r.giaMin = g.gia;
+            } else if (truoc.contains("khoang") || truoc.contains("tam") || truoc.contains("vao khoang")) {
+                r.giaMin = g.gia.multiply(BigDecimal.valueOf(0.85));
+                r.giaMax = g.gia.multiply(BigDecimal.valueOf(1.15));
             } else {
-                // "khoảng 2 triệu", "tầm 2tr", hoặc chỉ nêu một mức giá → ±25%
-                r.giaMin = v.multiply(new BigDecimal("0.75")).setScale(0, java.math.RoundingMode.HALF_UP);
-                r.giaMax = v.multiply(new BigDecimal("1.25")).setScale(0, java.math.RoundingMode.HALF_UP);
+                r.giaMax = g.gia; // mặc định hiểu là "dưới X"
             }
         }
-        // Cắt phần giá ra khỏi chuỗi dùng để tìm size
-        StringBuilder sb = new StringBuilder(nhe);
-        for (int i = ds.size() - 1; i >= 0; i--) {
-            GiaTim g = ds.get(i);
-            for (int k = g.bat; k < g.ket && k < sb.length(); k++) sb.setCharAt(k, ' ');
-        }
-        return sb.toString();
+        return nhe;
     }
 
     private static boolean trungVung(List<GiaTim> ds, int bat, int ket) {
-        for (GiaTim g : ds) if (bat < g.ket && ket > g.bat) return true;
+        for (GiaTim g : ds) if (!(ket <= g.bat || bat >= g.ket)) return true;
         return false;
     }
 
-    /** Chuỗi chỉ bỏ dấu + thường (giữ số, dấu chấm, dấu phẩy) để phân tích giá. */
     private static String nhe(String input) {
-        if (input == null) return "";
-        String n = Normalizer.normalize(input.toLowerCase(Locale.ROOT), Normalizer.Form.NFD)
-                .replaceAll("\\p{M}+", "")
-                .replace('đ', 'd');
-        return n.replaceAll("[^a-z0-9.,<>% ]", " ").replaceAll("\\s+", " ").trim();
+        return chuanHoa(input);
     }
+
+    /* ====================================================================== */
+    /*                              TIỆN ÍCH                                  */
+    /* ====================================================================== */
 
     private static final Pattern CHAN_CM = Pattern.compile(
-            "(?:chan|ban chan|chieu dai chan|dai chan)[^0-9]{0,14}(\\d{2}(?:[.,]\\d)?)\\s*(cm|mm)?"
-                    + "|(\\d{2}(?:[.,]\\d)?)\\s*cm");
+            "(?i)(?:chan\\s*(?:dai|dai\\s*khoang)?|dai\\s*chan|ban\\s*chan)\\s*(?:khoang|tam)?\\s*(\\d{2}(?:[.,]\\d+)?)\\s*cm");
 
-    private Double timChieuDaiChan(String raw) {
-        String n = nhe(raw);
-        Matcher m = CHAN_CM.matcher(n);
-        if (!m.find()) return null;
-        String so = m.group(1) != null ? m.group(1) : m.group(3);
-        String dv = m.group(1) != null ? m.group(2) : "cm";
-        double v = Double.parseDouble(so.replace(',', '.'));
-        if ("mm".equals(dv) || v > 100) v = v / 10.0;
-        if (v < 18 || v > 33) return null;
-        return v;
-    }
-
-    /** Câu ngắn, không nêu tên sản phẩm mà hỏi tiếp về size/màu/giá/tồn kho → nhiều khả năng nói về sản phẩm vừa nhắc. */
-    private static boolean laHoiNoiTiep(String s, List<String> tokens, Rang rang) {
-        if (tokens.size() > 8) return false;
-        if (rang.reNhat || rang.datNhat || rang.moiNhat) return false;
-        if (coCum(s, "giay", "sneaker")) return false; // đã nêu loại hàng mới → tìm chung
-        return rang.size != null || rang.mauN != null || rang.coGia()
-                || coCum(s, "nay", "thi sao", "the con", "gia", "bao nhieu", "con hang", "con khong", "con ko",
-                "het hang", "chat lieu", "xuat xu", "cai do", "mau do nay");
-    }
-
-    /** Tìm trong lịch sử khách hàng tin gần nhất có nhắc đến sản phẩm/hãng → dùng làm ngữ cảnh. */
-    private String timNguCanhSanPham(List<LichSu> ls, List<SanPhamIdx> sps) {
-        for (int i = ls.size() - 1; i >= 0; i--) {
-            LichSu m = ls.get(i);
-            if (!"KHACH".equals(m.nguoiGui()) || m.noiDung() == null) continue;
-            String s = chuanHoa(m.noiDung());
-            if (s.isBlank()) continue;
-            List<Diem> kq = timSanPham(s, tach(s), sps);
-            if (!kq.isEmpty()) return m.noiDung();
+    private static Double timChieuDaiChan(String raw) {
+        Matcher m = CHAN_CM.matcher(chuanHoa(raw));
+        if (m.find()) {
+            try {
+                return Double.parseDouble(m.group(1).replace(',', '.'));
+            } catch (Exception ignored) {}
+        }
+        Matcher m2 = Pattern.compile("(\\d{2}(?:[.,]\\d+)?)\\s*cm").matcher(chuanHoa(raw));
+        if (m2.find() && coCum(chuanHoa(raw), "chan", "dai chan", "ban chan", "do size")) {
+            try {
+                double v = Double.parseDouble(m2.group(1).replace(',', '.'));
+                if (v >= 20 && v <= 35) return v;
+            } catch (Exception ignored) {}
         }
         return null;
     }
 
-    /* ====================================================================== */
-    /*                                TIỆN ÍCH                                */
-    /* ====================================================================== */
+    private static boolean laHoiNoiTiep(String s, List<String> tokens, Rang rang) {
+        if (rang.coRang()) return true;
+        if (tokens.size() <= 6 && (coCum(s, "con", "con khong", "con size", "con mau", "con hang",
+                "size nao", "mau nao", "gia bao nhieu", "bao nhieu", "the nao"))) return true;
+        return tokens.size() <= 4;
+    }
+
+    private String timNguCanhSanPham(List<LichSu> ls, List<SanPhamIdx> sps) {
+        for (int i = ls.size() - 1; i >= 0; i--) {
+            LichSu m = ls.get(i);
+            if (!"KHACH".equals(m.nguoiGui()) && !"BOT".equals(m.nguoiGui())) continue;
+            String c = chuanHoa(m.noiDung());
+            List<Diem> d = timSanPham(c, tach(c), sps);
+            if (!d.isEmpty() && d.get(0).diem >= 40) {
+                return m.noiDung();
+            }
+        }
+        return null;
+    }
 
     private String loiChao(String tenKhach) {
         if (tenKhach != null && !tenKhach.isBlank()) {
-            String[] p = tenKhach.trim().split("\\s+");
-            return "Xin chào " + p[p.length - 1] + "! " + LOI_CHAO.substring("Xin chào! ".length());
+            return "Xin chào " + tenKhach + "! 👟 Mình là trợ lý ảo FShop. "
+                    + "Bạn cần tìm giày, tra đơn hàng hay hỏi chính sách gì cứ nói mình nhé!";
         }
         return LOI_CHAO;
     }
 
     private static List<String> sizeConHang(SanPhamIdx sp, String mauN) {
-        TreeMap<Double, String> ds = new TreeMap<>();
+        LinkedHashSet<String> kq = new LinkedHashSet<>();
         for (BienThe b : sp.bienThe) {
-            if (b.ton <= 0 || b.sizeN.isBlank()) continue;
+            if (b.ton <= 0) continue;
             if (mauN != null && !b.mauN.contains(mauN)) continue;
-            try {
-                ds.put(Double.parseDouble(b.sizeN), b.sizeN);
-            } catch (NumberFormatException e) {
-                ds.put(1000.0 + ds.size(), b.sizeN);
-            }
+            if (!b.size.isBlank()) kq.add(b.size);
         }
-        return new ArrayList<>(ds.values());
+        return new ArrayList<>(kq);
     }
 
     private static List<String> mauConHang(SanPhamIdx sp) {
-        LinkedHashSet<String> ds = new LinkedHashSet<>();
-        for (BienThe b : sp.bienThe) if (b.ton > 0 && !b.mau.isBlank()) ds.add(b.mau);
-        return new ArrayList<>(ds);
+        LinkedHashSet<String> kq = new LinkedHashSet<>();
+        for (BienThe b : sp.bienThe) {
+            if (b.ton > 0 && !b.mau.isBlank()) kq.add(b.mau);
+        }
+        return new ArrayList<>(kq);
     }
 
     private static String noiGon(List<String> ds, int toiDa) {
         if (ds.size() <= toiDa) return String.join(", ", ds);
-        return String.join(", ", ds.subList(0, toiDa)) + "…";
+        return String.join(", ", ds.subList(0, toiDa)) + "...";
     }
 
     private static String khoangGia(BigDecimal min, BigDecimal max) {
-        if (min == null) return "đang cập nhật";
-        if (max == null || min.compareTo(max) == 0) return tien(min);
-        return tien(min) + " - " + tien(max);
+        if (min == null && max == null) return "Liên hệ";
+        if (min != null && max != null && min.compareTo(max) == 0) return tien(min);
+        if (min != null && max != null) return tien(min) + " – " + tien(max);
+        if (min != null) return "từ " + tien(min);
+        return "dưới " + tien(max);
     }
 
-    static String tien(BigDecimal v) {
-        return String.format(Locale.GERMANY, "%,.0f", v) + "đ"; // 1.500.000đ
+    private static String tien(BigDecimal v) {
+        return String.format(Locale.GERMANY, "%,.0f", v) + "đ";
     }
 
     private static String chuoiSo(double v) {
         return v == Math.rint(v) ? String.valueOf((long) v) : String.valueOf(v).replace('.', ',');
     }
 
-    /** Khớp cụm từ: cụm nhiều từ → chứa chuỗi; từ đơn → khớp nguyên từ (tránh "hi" nằm trong "nhieu"). */
     static boolean coCum(String s, String... cum) {
         String khung = " " + s + " ";
         for (String k : cum) {
@@ -1225,7 +1222,6 @@ public final class ChatBotEngine {
         return kq;
     }
 
-    /** Khoảng cách Levenshtein có cắt sớm khi vượt ngưỡng. */
     static int khoangCach(String a, String b, int nguong) {
         int n = a.length();
         int m = b.length();

@@ -27,7 +27,53 @@ function formatNgay(str) {
         return str;
     }
 }
+function ProductCards({ items, setPage }) {
+    if (!items?.length) return null;
 
+    const formatGia = (v) =>
+        v == null ? "Liên hệ" : new Intl.NumberFormat("vi-VN").format(v) + "₫";
+
+    return (
+        <div className="fchat-products">
+            {items.map((p) => (
+                <button
+                    key={p.id}
+                    type="button"
+                    className="fchat-product-card"
+                    onClick={() => {
+                        // Đổi tên page cho đúng routing của bạn
+                        // Ví dụ: setPage("chi-tiet-san-pham", p.id)
+                        // hoặc navigate(`/san-pham/${p.id}`)
+                        if (typeof setPage === "function") {
+                            setPage("chi-tiet-san-pham", p.id);
+                        }
+                    }}
+                >
+                    <div className="fchat-product-img">
+                        {p.hinhAnh ? (
+                            <img src={p.hinhAnh} alt={p.ten} loading="lazy" />
+                        ) : (
+                            <span>👟</span>
+                        )}
+                    </div>
+                    <div className="fchat-product-info">
+                        <div className="fchat-product-name">{p.ten}</div>
+                        <div className="fchat-product-price">
+                            {p.giaMin != null && p.giaMax != null && p.giaMin !== p.giaMax
+                                ? `${formatGia(p.giaMin)} – ${formatGia(p.giaMax)}`
+                                : formatGia(p.giaMin ?? p.giaMax)}
+                        </div>
+                        {p.sizes?.length > 0 && (
+                            <div className="fchat-product-size">
+                                Size: {p.sizes.slice(0, 6).join(", ")}
+                            </div>
+                        )}
+                    </div>
+                </button>
+            ))}
+        </div>
+    );
+}
 function makeCache(key) {
     return {
         read() {
