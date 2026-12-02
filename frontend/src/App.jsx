@@ -2229,11 +2229,6 @@ function ProductDetail({ sanPham, themVaoGio, setPage, khuyenMaiActive = null, s
                     <div className="breadcrumb">Trang chủ / Sản phẩm / {sanPham.tenSanPham}</div>
                     <div className="detail-layout">
                         <div className="detail-gallery">
-                            <div className="detail-main-image">
-                                <img src={anh} alt={sanPham.tenSanPham} onError={anhLoi} />
-                                {!isSoldOut && <span className="detail-sale">-20%</span>}
-                                {isSoldOut && <div className="sold-out-overlay" style={{ fontSize: '20px', padding: '12px 24px' }}>{isNgungHoatDong ? "NGỪNG KINH DOANH" : "HẾT HÀNG"}</div>}
-                            </div>
                             <div className="detail-thumbnails" style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "nowrap" }}>
                                 {colors.map((color) => (
                                     <button key={color} type="button"
