@@ -38,7 +38,9 @@ function writeAppCache(key, data) {
 const PHI_SHIP_MAC_DINH = 30000;
 const VOUCHER_POLL_MS = 1000;   // dự phòng: 10 giây kiểm tra voucher 1 lần (chính là SSE, gần như tức thì)
 const VOUCHER_NOTI_MAX = 30;     // giữ tối đa 30 thông báo
-const SAP_HET_HAN_MS = 24 * 60 * 60 * 1000; // còn <= 24 giờ thì báo "sắp hết hạn" (đổi số này nếu muốn sớm / muộn hơn)
+// Các mốc nhắc "sắp hết hạn", xếp từ XA đến GẦN hạn (mỗi mốc báo 1 lần). Thêm / bớt / đổi số tùy ý.
+const MOC_SAP_HET_HAN_MS = [24 * 60 * 60 * 1000, 30 * 60 * 1000]; // còn 24 giờ, rồi còn 30 phút
+const nhanMoc = (ms) => (ms >= 3600000 ? `${Math.round(ms / 3600000)} giờ` : `${Math.round(ms / 60000)} phút`);
 const HETHAN_LAM_MOI_MS = 15000;            // 15 giây lấy lại danh sách voucher / khuyến mãi đang chạy để theo dõi hạn
 
 /* ====== CẬP NHẬT VOUCHER GẦN NHƯ TỨC THÌ ======
@@ -825,7 +827,7 @@ function AppInner() {
 
     /* ====== THÔNG BÁO SẮP HẾT HẠN / ĐÃ HẾT HẠN (VOUCHER + KHUYẾN MÃI) ======
        - Theo dõi các voucher / khuyến mãi khách đã thấy là "đang hoạt động" cùng ngày kết thúc của chúng.
-       - Còn <= SAP_HET_HAN_MS tới ngày kết thúc  -> báo "sắp hết hạn" (mỗi mục chỉ báo 1 lần cho mỗi ngày kết thúc)
+       - Chạm từng mốc trong MOC_SAP_HET_HAN_MS (24 giờ, 30 phút) -> báo "sắp hết hạn" (mỗi mốc 1 lần cho mỗi ngày kết thúc)
        - Qua ngày kết thúc                         -> báo "đã hết hạn"
        - Mục biến mất TRƯỚC hạn (admin tắt / hết lượt) thì bỏ theo dõi, không báo hết hạn (đã có thông báo "ngưng" riêng).
        Việc đếm giờ làm tại máy khách (không gọi server); chỉ lấy lại danh sách mỗi HETHAN_LAM_MOI_MS. */
@@ -851,6 +853,7 @@ function AppInner() {
             ten: it.ten || "",
             muc: it.muc || "",
             hetHan: it.ngayKetThuc,
+            mocLabel: it.moc ? nhanMoc(it.moc) : "",
             thoiGian: new Date().toISOString(),
             daDoc: false,
         });
@@ -876,9 +879,21 @@ function AppInner() {
                     const mk = `HET|${k}|${it.ngayKetThuc}`;
                     if (!daBao[mk]) { daBao[mk] = nowMs; doiDaBao = true; moi.push(tao("HET", { ...it, key: k })); }
                     delete theoDoi[k]; doiTheoDoi = true;
-                } else if (conLai <= SAP_HET_HAN_MS) {
-                    const mk = `SAP|${k}|${it.ngayKetThuc}`;
-                    if (!daBao[mk]) { daBao[mk] = nowMs; doiDaBao = true; moi.push(tao("SAP", { ...it, key: k })); }
+                } else {
+                    // Các mốc đã chạm tới (còn <= mốc). Mốc đầu tiên dùng khóa cũ (không kèm số) để không báo lại thông báo đã có.
+                    const daChamMoc = MOC_SAP_HET_HAN_MS.filter((t) => conLai <= t);
+                    if (daChamMoc.length > 0) {
+                        const khoaMoc = (t) => (t === MOC_SAP_HET_HAN_MS[0]
+                            ? `SAP|${k}|${it.ngayKetThuc}`
+                            : `SAP|${k}|${it.ngayKetThuc}|${t}`);
+                        const gapNhat = Math.min(...daChamMoc); // mốc gần hạn nhất đã chạm
+                        const chuaBao = !daBao[khoaMoc(gapNhat)];
+                        // Đánh dấu mọi mốc đã chạm; chỉ báo 1 thông báo (mốc gần nhất) để không báo dồn
+                        daChamMoc.forEach((t) => {
+                            if (!daBao[khoaMoc(t)]) { daBao[khoaMoc(t)] = nowMs; doiDaBao = true; }
+                        });
+                        if (chuaBao) moi.push(tao("SAP", { ...it, key: k, moc: gapNhat }));
+                    }
                 }
             });
 
@@ -898,7 +913,7 @@ function AppInner() {
 
             const dau = moi[0];
             const ten = dau.loai === "KM" ? `Khuyến mãi "${dau.ten}"` : `Voucher ${dau.ma}`;
-            const noiDung = dau.kind === "SAP" ? `⏳ ${ten} sắp hết hạn` : `⌛ ${ten} đã hết hạn`;
+            const noiDung = dau.kind === "SAP" ? `⏳ ${ten} sắp hết hạn${dau.mocLabel ? ` (còn khoảng ${dau.mocLabel})` : ""}` : `⌛ ${ten} đã hết hạn`;
             showToast(moi.length > 1 ? `${noiDung} (+${moi.length - 1} thông báo khác)` : noiDung);
         };
 
@@ -1321,7 +1336,7 @@ function ThongBaoVoucher({ list = [], onRead, onClear }) {
                                         {laKM ? (<><strong>{n.ten}</strong>{n.muc ? ` — giảm ${n.muc}` : ""}</>) : (<><strong>{n.ma}</strong>{n.ten ? ` — ${n.ten}` : ""}</>)}
                                     </div>
                                     <div style={{ fontSize: 12, color: "#777", marginTop: 3 }}>
-                                        {sap ? (laKM ? `Kết thúc lúc ${gioHetHan}. Mua ngay để hưởng giá giảm.` : `Hết hạn lúc ${gioHetHan}. Dùng ngay khi thanh toán.`) : het ? (laKM ? `Chương trình đã kết thúc lúc ${gioHetHan}.` : `Voucher đã hết hạn lúc ${gioHetHan}, không còn dùng được nữa.`) : laKM ? (bat ? "Giá đã được giảm sẵn trên sản phẩm áp dụng." : "Chương trình này không còn áp dụng nữa.") : (bat ? "Bạn có thể dùng ngay khi thanh toán." : "Voucher này không còn dùng được nữa.")}
+                                        {sap ? (laKM ? `${n.mocLabel ? `Còn khoảng ${n.mocLabel}. ` : ""}Kết thúc lúc ${gioHetHan}. Mua ngay để hưởng giá giảm.` : `${n.mocLabel ? `Còn khoảng ${n.mocLabel}. ` : ""}Hết hạn lúc ${gioHetHan}. Dùng ngay khi thanh toán.`) : het ? (laKM ? `Chương trình đã kết thúc lúc ${gioHetHan}.` : `Voucher đã hết hạn lúc ${gioHetHan}, không còn dùng được nữa.`) : laKM ? (bat ? "Giá đã được giảm sẵn trên sản phẩm áp dụng." : "Chương trình này không còn áp dụng nữa.") : (bat ? "Bạn có thể dùng ngay khi thanh toán." : "Voucher này không còn dùng được nữa.")}
                                     </div>
                                     <div style={{ fontSize: 11, color: "#aaa", marginTop: 3 }}>{new Date(n.thoiGian).toLocaleString("vi-VN")}</div>
                                 </div>
