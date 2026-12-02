@@ -569,3 +569,90 @@
     .km-action-bar-inner { flex-wrap: wrap; }
     .km-action-error { flex-basis: 100%; }
 }
+/* ===== Giao diện danh sách giống trang Voucher =====
+   DÁN CÁC DÒNG NÀY VÀO CUỐI FILE AdminKhuyenMai.css (để ghi đè style cũ) */
+.km-container {
+    --km-accent: #d9473a;
+    --km-head-bg: #fdecec;
+    --km-line: #f0e4e4;
+}
+.km-container .km-table-wrapper {
+    background: var(--card-bg, #fff);
+    border-radius: 18px;
+    border: 1px solid var(--km-line);
+    overflow: hidden;
+}
+.km-container .km-table-head {
+    display: flex; align-items: baseline; justify-content: flex-start; gap: 14px;
+    padding: 20px 22px 14px;
+}
+.km-container .km-table-head h2 { margin: 0; font-size: 20px; font-weight: 700; }
+.km-container .km-table-head span { color: var(--text-muted, #8a8f98); font-size: 14px; }
+.km-container .km-table-scroll { overflow-x: auto; }
+
+.km-container .km-table { width: 100%; border-collapse: collapse; }
+.km-container .km-table thead tr { background: var(--km-head-bg); }
+.km-container .km-table th {
+    padding: 14px 12px; text-align: center; white-space: nowrap;
+    font-size: 11.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+    color: #4a4f57; background: var(--km-head-bg); border-bottom: 1px solid var(--km-line);
+}
+.km-container .km-table td {
+    padding: 16px 12px; text-align: center; vertical-align: middle;
+    border-bottom: 1px solid var(--km-line); font-size: 14.5px;
+}
+.km-container .km-table tbody tr:hover { background: rgba(217, 71, 58, .03); }
+
+.km-cell-stack { display: flex; flex-direction: column; align-items: center; gap: 2px; line-height: 1.35; }
+.km-cell-stack small { color: var(--text-muted, #8a8f98); font-size: 13px; }
+.km-time { font-weight: 500; }
+.km-time-end { color: #d93025; }
+
+/* Chip nhỏ cột "Áp dụng cho" / "Trạng thái" */
+.km-chip {
+    display: inline-block; padding: 4px 10px; border-radius: 999px;
+    font-size: 12px; font-weight: 600; white-space: nowrap;
+}
+.km-chip-info { background: #e6f4ff; color: #0b6bb8; }
+.km-tt-SAP_DIEN_RA { background: #fff4d6; color: #a36a00; }
+.km-tt-DANG_DIEN_RA { background: #e3f6e8; color: #1e8a3c; }
+.km-tt-DA_KET_THUC { background: #ececec; color: #666; }
+
+/* Pill cột "Hoạt động" */
+.km-pill {
+    display: inline-block; padding: 6px 14px; border-radius: 999px;
+    font-size: 14px; font-weight: 700; white-space: nowrap;
+}
+.km-pill-on { background: #e3f6e8; color: #1e8a3c; }
+.km-pill-off { background: #fde4e1; color: #d93025; }
+
+/* Nút Sửa / Xóa + công tắc */
+.km-actions { display: flex; align-items: center; justify-content: center; gap: 10px; white-space: nowrap; }
+.km-container .km-btn-action { margin: 0; padding: 7px 16px; border-radius: 8px; font-weight: 600; cursor: pointer; }
+.km-container .km-btn-edit { background: #fff; color: #222; border: 1px solid #dcdcdc; }
+.km-container .km-btn-delete { background: #fde4e1; color: #d93025; border: 1px solid #f7c9c4; }
+
+.km-switch { position: relative; display: inline-block; width: 46px; height: 26px; flex-shrink: 0; cursor: pointer; }
+.km-switch input { opacity: 0; width: 0; height: 0; position: absolute; }
+.km-switch-slider {
+    position: absolute; inset: 0; border-radius: 999px; background: #cfd3d8; transition: background .2s;
+}
+.km-switch-slider::before {
+    content: ""; position: absolute; width: 20px; height: 20px; left: 3px; top: 3px;
+    border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: transform .2s;
+}
+.km-switch input:checked + .km-switch-slider { background: #1e8a3c; }
+.km-switch input:checked + .km-switch-slider::before { transform: translateX(20px); }
+.km-switch input:disabled + .km-switch-slider { opacity: .55; cursor: wait; }
+
+/* Phân trang số, nút đang chọn màu đỏ */
+.km-container .km-pagination {
+    display: flex; justify-content: center; align-items: center; gap: 10px; padding: 18px 0 22px;
+}
+.km-container .km-page-btn {
+    min-width: 50px; height: 50px; border-radius: 10px; border: 1px solid var(--km-line);
+    background: #fff; color: #333; font-weight: 700; cursor: pointer;
+}
+.km-container .km-page-btn.active { background: var(--km-accent); border-color: var(--km-accent); color: #fff; }
+.km-container .km-page-btn:disabled { opacity: .45; cursor: not-allowed; }
+.km-page-dots { color: var(--text-muted, #8a8f98); padding: 0 4px; }

@@ -96,7 +96,7 @@ function getTrangThaiLabel(trangThai) {
 }
 
 const BADGE_BASE = {
-    padding: "4px 10px", borderRadius: 999, fontSize: 12, fontWeight: 700,
+    padding: "4px 8px", borderRadius: 999, fontSize: 11, fontWeight: 700,
     whiteSpace: "nowrap", display: "inline-block", textAlign: "center",
 };
 
@@ -274,7 +274,7 @@ export default function AdminVoucher() {
         if (!form.tenVoucher.trim()) return "Vui lòng nhập tên voucher";
         if (form.loaiGiam !== "FREESHIP") {
             if (!form.giaTriGiam || Number(form.giaTriGiam) <= 0) return "Giá trị giảm phải lớn hơn 0";
-            if (form.loaiGiam === "PHAN_TRAM" && Number(form.giaTriGiam) > 50) return "Giảm % không được vượt quá 50%";
+            if (form.loaiGiam === "PHAN_TRAM" && Number(form.giaTriGiam) > 100) return "Giảm % không được vượt quá 100%";
         }
         if (!form.soLuong || Number(form.soLuong) <= 0) return "Số lượng phải lớn hơn 0";
         return "";
@@ -400,15 +400,16 @@ export default function AdminVoucher() {
     const showSkeleton = loading && danhSach.length === 0;
 
     const TOTAL_COLS = 9;
-    const tableStyle = { minWidth: "1100px", borderCollapse: "separate", borderSpacing: "0" };
+    const tableStyle = { width: "100%", minWidth: "0", borderCollapse: "separate", borderSpacing: "0" };
 
     // Cố định độ rộng cột Trạng thái và Thao tác để không bị ép chữ
-    const colStatusStyle = { minWidth: "130px", textAlign: "center" };
-    const stickyTh = { position: "sticky", right: 0, background: "#fff7f5", zIndex: 2, boxShadow: "-4px 0 10px rgba(0,0,0,0.05)", minWidth: "260px", textAlign: "center" };
-    const stickyTd = { position: "sticky", right: 0, background: "#fff", zIndex: 1, boxShadow: "-4px 0 10px rgba(0,0,0,0.05)", whiteSpace: "nowrap", verticalAlign: "middle" };
+    const colStatusStyle = { textAlign: "center" };
+    const stickyTh = { width: "1%", whiteSpace: "nowrap", textAlign: "center" };
+    const stickyTd = { width: "1%", whiteSpace: "nowrap", verticalAlign: "middle", textAlign: "center", paddingRight: 20 };
 
     return (
         <div className="admin-voucher">
+            <style>{`.admin-voucher .admin-table th, .admin-voucher .admin-table td { text-align: center !important; vertical-align: middle; padding-left: 8px !important; padding-right: 8px !important; } .admin-voucher .admin-table th:last-child, .admin-voucher .admin-table td:last-child { padding-right: 20px !important; }`}</style>
             <div className="admin-page-heading">
                 <div>
                     <div className="admin-eyebrow">Quản lý / Voucher</div>
@@ -497,7 +498,7 @@ export default function AdminVoucher() {
                                 <tr key={v.id}>
                                     <td><strong>#{v.id}</strong></td>
                                     <td><strong>{v.maVoucher}</strong></td>
-                                    <td>{v.tenVoucher}</td>
+                                    <td style={{ whiteSpace: "normal", wordBreak: "break-word", maxWidth: 160 }}>{v.tenVoucher}</td>
 
                                     <td>
                                         <div style={{ fontWeight: 600 }}>
@@ -538,37 +539,35 @@ export default function AdminVoucher() {
                                     </td>
 
                                     <td style={stickyTd}>
-                                        <div style={{ display: "flex", gap: "8px", alignItems: "center", justifyContent: "center" }}>
+                                        <div style={{ display: "flex", gap: "8px", alignItems: "center", justifyContent: "center", flexWrap: "nowrap" }}>
                                             <button
                                                 type="button" onClick={() => openEdit(v)}
-                                                style={{ padding: "6px 12px", borderRadius: "6px", fontSize: "12px", fontWeight: "600", border: "1px solid #ddd", background: "#fff", color: "#333", cursor: "pointer", transition: "0.2s", whiteSpace: "nowrap" }}
+                                                style={{ padding: "6px 10px", borderRadius: "6px", fontSize: "12px", fontWeight: "600", border: "1px solid #ddd", background: "#fff", color: "#333", cursor: "pointer", transition: "0.2s", whiteSpace: "nowrap" }}
                                                 onMouseEnter={(e) => e.currentTarget.style.background = "#f5f5f5"}
                                                 onMouseLeave={(e) => e.currentTarget.style.background = "#fff"}
                                             >Sửa</button>
 
                                             <button
                                                 type="button" onClick={() => handleDelete(v)}
-                                                style={{ padding: "6px 12px", borderRadius: "6px", fontSize: "12px", fontWeight: "600", border: "1px solid #fadbd8", background: "#fdecea", color: "#c0392b", cursor: "pointer", transition: "0.2s", whiteSpace: "nowrap" }}
+                                                style={{ padding: "6px 10px", borderRadius: "6px", fontSize: "12px", fontWeight: "600", border: "1px solid #fadbd8", background: "#fdecea", color: "#c0392b", cursor: "pointer", transition: "0.2s", whiteSpace: "nowrap" }}
                                                 onMouseEnter={(e) => e.currentTarget.style.background = "#fadbd8"}
                                                 onMouseLeave={(e) => e.currentTarget.style.background = "#fdecea"}
                                             >Xóa</button>
 
-                                            <div style={{ width: "1px", height: "20px", background: "#eee", margin: "0 4px" }} />
-
                                             {/* CÔNG TẮC GẠT (TOGGLE SWITCH) */}
-                                            <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                                            <div style={{ display: "flex", alignItems: "center", flexShrink: 0 }}>
                                                 <button
                                                     type="button" onClick={() => handleToggleActive(v)} disabled={isToggling}
                                                     title={active ? "Chuyển sang không hoạt động" : "Chuyển sang hoạt động"}
                                                     style={{
-                                                        width: "36px", height: "20px", borderRadius: "10px", border: "none", position: "relative",
+                                                        width: "48px", height: "26px", minWidth: "48px", flexShrink: 0, padding: 0, borderRadius: "13px", border: "none", position: "relative",
                                                         cursor: isToggling ? "wait" : "pointer", transition: "0.3s",
                                                         background: active ? "#24833b" : "#ccc", opacity: isToggling ? 0.6 : 1,
                                                     }}
                                                 >
                                                         <span style={{
-                                                            position: "absolute", top: "2px", left: active ? "18px" : "2px",
-                                                            width: "16px", height: "16px", borderRadius: "50%", background: "#fff",
+                                                            position: "absolute", top: "3px", left: active ? "25px" : "3px",
+                                                            width: "20px", height: "20px", borderRadius: "50%", background: "#fff",
                                                             transition: "0.3s", boxShadow: "0 1px 3px rgba(0,0,0,0.2)"
                                                         }} />
                                                 </button>

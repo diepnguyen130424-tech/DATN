@@ -36,7 +36,7 @@ function writeAppCache(key, data) {
     catch (error) { console.warn("Không thể lưu cache:", error); }
 }
 const PHI_SHIP_MAC_DINH = 30000;
-const VOUCHER_POLL_MS = 10000;   // dự phòng: 10 giây kiểm tra voucher 1 lần (chính là SSE, gần như tức thì)
+const VOUCHER_POLL_MS = 1000;   // dự phòng: 10 giây kiểm tra voucher 1 lần (chính là SSE, gần như tức thì)
 const VOUCHER_NOTI_MAX = 30;     // giữ tối đa 30 thông báo
 
 /* ====== CẬP NHẬT VOUCHER GẦN NHƯ TỨC THÌ ======
@@ -717,6 +717,110 @@ function AppInner() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [laKhachHang, uidThongBao]);
 
+    /* ====== THÔNG BÁO KHUYẾN MÃI CHO KHÁCH HÀNG ======
+       Dùng chung chuông thông báo với voucher.
+       - Chương trình mới xuất hiện trong danh sách đang hoạt động -> "đang diễn ra"
+       - Chương trình biến mất do admin tắt (NGUNG_HOAT_DONG) / xóa -> "đã ngưng"
+       (hết hạn theo thời gian thì KHÔNG báo). Khuyến mãi chưa có SSE nên kiểm tra định kỳ. */
+    useEffect(() => {
+        if (!laKhachHang || !uidThongBao) return undefined;
+        const snapKey = `fshop:km-snap:${uidThongBao}`;
+        const notiKey = `fshop:voucher-noti:${uidThongBao}`;
+        const docJson = (key, macDinh) => {
+            try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : macDinh; }
+            catch { return macDinh; }
+        };
+        const ghiJson = (key, value) => {
+            try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* bỏ qua */ }
+        };
+        const tenMuc = (km) => (String(km?.loaiGiam).toUpperCase() === "PHAN_TRAM"
+            ? `${km.giaTriGiam}%` : formatGia(km?.giaTriGiam));
+        const daKetThuc = (km) => {
+            if (!km?.ngayKetThuc) return false;
+            const kt = new Date(km.ngayKetThuc);
+            if (Number.isNaN(kt.getTime())) return false;
+            kt.setHours(23, 59, 59, 999);
+            return Date.now() > kt.getTime();
+        };
+        const tao = (kind, id, km) => ({
+            id: `KM-${kind}-${id}-${Date.now()}`,
+            loai: "KM",
+            kind,
+            ma: "",
+            ten: km?.ten || "",
+            muc: km?.muc || "",
+            thoiGian: new Date().toISOString(),
+            daDoc: false,
+        });
+
+        let huy = false;
+        const kiemTra = async () => {
+            try {
+                const res = await fetch(`${API}/chuong-trinh-giam-gia/dang-hoat-dong`, { cache: "no-store" });
+                if (!res.ok || huy) return;
+                const data = await res.json();
+                if (!Array.isArray(data) || huy) return;
+
+                const snapMoi = {};
+                data.forEach((km) => {
+                    if (String(km?.trangThai || "").toUpperCase() === "NGUNG_HOAT_DONG") return;
+                    snapMoi[String(km.id)] = { ten: km.tenChuongTrinh, muc: tenMuc(km) };
+                });
+
+                const truoc = docJson(snapKey, null);
+                if (!truoc) { ghiJson(snapKey, snapMoi); return; }
+
+                const moi = [];
+                Object.keys(snapMoi).forEach((id) => { if (!truoc[id]) moi.push(tao("ON", id, snapMoi[id])); });
+
+                const bienMat = Object.keys(truoc).filter((id) => !snapMoi[id]);
+                if (bienMat.length > 0) {
+                    const r2 = await fetch(`${API}/chuong-trinh-giam-gia`, { cache: "no-store" });
+                    if (!r2.ok || huy) return; // chưa xác định được lý do -> giữ nguyên ảnh chụp, thử lại lần sau
+                    const tatCa = await r2.json();
+                    const map = new Map((Array.isArray(tatCa) ? tatCa : []).map((km) => [String(km.id), km]));
+                    bienMat.forEach((id) => {
+                        const km = map.get(id);
+                        const biTat = !km || (["NGUNG_HOAT_DONG", "HET_HAN"].includes(String(km.trangThai || "").toUpperCase()) && !daKetThuc(km));
+                        if (biTat) moi.push(tao("OFF", id, truoc[id]));
+                    });
+                }
+
+                const coThayDoi = moi.length > 0 || bienMat.length > 0;
+                ghiJson(snapKey, snapMoi);
+                if (coThayDoi) taiKhuyenMaiActive(); // cập nhật giá hiển thị ngay
+                if (moi.length === 0 || huy) return;
+
+                setThongBaoVoucher((prev) => {
+                    const next = [...moi, ...prev].slice(0, VOUCHER_NOTI_MAX);
+                    ghiJson(notiKey, next);
+                    return next;
+                });
+
+                const dau = moi[0];
+                const noiDung = dau.kind === "ON"
+                    ? `🔥 Khuyến mãi "${dau.ten}" đang diễn ra`
+                    : `⛔ Khuyến mãi "${dau.ten}" đã ngưng`;
+                showToast(moi.length > 1 ? `${noiDung} (+${moi.length - 1} thông báo khác)` : noiDung);
+            } catch (e) {
+                console.warn("Không kiểm tra được khuyến mãi:", e);
+            }
+        };
+
+        kiemTra();
+        const khiHienLai = () => { if (document.visibilityState === "visible") kiemTra(); };
+        const timer = setInterval(khiHienLai, VOUCHER_POLL_MS);
+        document.addEventListener("visibilitychange", khiHienLai);
+        window.addEventListener("focus", kiemTra);
+        return () => {
+            huy = true;
+            clearInterval(timer);
+            document.removeEventListener("visibilitychange", khiHienLai);
+            window.removeEventListener("focus", kiemTra);
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [laKhachHang, uidThongBao]);
+
     const capNhatThongBao = (fn) => {
         setThongBaoVoucher((prev) => {
             const next = fn(prev);
@@ -1046,14 +1150,14 @@ function ThongBaoVoucher({ list = [], onRead, onClear }) {
 
     return (
         <>
-            <button ref={nutRef} type="button" className="site-action mini-action" onClick={bam} aria-label="Thông báo voucher">
+            <button ref={nutRef} type="button" className="site-action mini-action" onClick={bam} aria-label="Thông báo ưu đãi">
                 <span className="mini-icon">🔔{chuaDoc > 0 && <b className="favorite-header-count">{chuaDoc}</b>}</span>
-                <span><small>Thông báo</small><strong>{chuaDoc > 0 ? `${chuaDoc} mới` : "Voucher"}</strong></span>
+                <span><small>Thông báo</small><strong>{chuaDoc > 0 ? `${chuaDoc} mới` : "Ưu đãi"}</strong></span>
             </button>
             {mo && (
                 <div ref={hopRef} style={{ position: "fixed", top: viTri.top, right: viTri.right, width: "min(360px, calc(100vw - 16px))", maxHeight: 440, overflowY: "auto", background: "#fff", border: "1px solid #eee", borderRadius: 12, boxShadow: "0 12px 40px rgba(0,0,0,.18)", zIndex: 10001 }}>
                     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 14px", borderBottom: "1px solid #f0f0f0", position: "sticky", top: 0, background: "#fff" }}>
-                        <strong style={{ fontSize: 14 }}>Thông báo voucher</strong>
+                        <strong style={{ fontSize: 14 }}>Thông báo ưu đãi</strong>
                         {list.length > 0 && (
                             <button type="button" onClick={() => onClear?.()} style={{ border: 0, background: "transparent", color: "#c0392b", fontSize: 12, fontWeight: 600, cursor: "pointer" }}>Xóa tất cả</button>
                         )}
@@ -1062,18 +1166,19 @@ function ThongBaoVoucher({ list = [], onRead, onClear }) {
                         <div style={{ padding: "28px 16px", textAlign: "center", color: "#888", fontSize: 13 }}>Chưa có thông báo nào.</div>
                     ) : list.map((n) => {
                         const bat = n.kind === "ON";
+                        const laKM = n.loai === "KM";
                         return (
                             <div key={n.id} style={{ display: "flex", gap: 10, padding: "12px 14px", borderBottom: "1px solid #f6f6f6", background: n.daDoc ? "#fff" : (bat ? "#f3fbf5" : "#fff6f5") }}>
-                                <span style={{ flexShrink: 0, width: 32, height: 32, borderRadius: "50%", display: "grid", placeItems: "center", background: bat ? "#eaf7ed" : "#fdecea", fontSize: 16 }}>{bat ? "🎁" : "⛔"}</span>
+                                <span style={{ flexShrink: 0, width: 32, height: 32, borderRadius: "50%", display: "grid", placeItems: "center", background: bat ? "#eaf7ed" : "#fdecea", fontSize: 16 }}>{bat ? (laKM ? "🔥" : "🎁") : "⛔"}</span>
                                 <div style={{ minWidth: 0, flex: 1 }}>
                                     <div style={{ fontSize: 13, fontWeight: 700, color: bat ? "#24833b" : "#c0392b" }}>
-                                        {bat ? "Voucher đang hoạt động" : "Voucher đã ngưng hoạt động"}
+                                        {laKM ? (bat ? "Khuyến mãi đang diễn ra" : "Khuyến mãi đã ngưng") : (bat ? "Voucher đang hoạt động" : "Voucher đã ngưng hoạt động")}
                                     </div>
                                     <div style={{ fontSize: 13, color: "#333", marginTop: 2, overflowWrap: "anywhere" }}>
-                                        <strong>{n.ma}</strong>{n.ten ? ` — ${n.ten}` : ""}
+                                        {laKM ? (<><strong>{n.ten}</strong>{n.muc ? ` — giảm ${n.muc}` : ""}</>) : (<><strong>{n.ma}</strong>{n.ten ? ` — ${n.ten}` : ""}</>)}
                                     </div>
                                     <div style={{ fontSize: 12, color: "#777", marginTop: 3 }}>
-                                        {bat ? "Bạn có thể dùng ngay khi thanh toán." : "Voucher này không còn dùng được nữa."}
+                                        {laKM ? (bat ? "Giá đã được giảm sẵn trên sản phẩm áp dụng." : "Chương trình này không còn áp dụng nữa.") : (bat ? "Bạn có thể dùng ngay khi thanh toán." : "Voucher này không còn dùng được nữa.")}
                                     </div>
                                     <div style={{ fontSize: 11, color: "#aaa", marginTop: 3 }}>{new Date(n.thoiGian).toLocaleString("vi-VN")}</div>
                                 </div>
@@ -2105,25 +2210,25 @@ function ProductDetail({ sanPham, themVaoGio, setPage, khuyenMaiActive = null })
             </main>
             {showAIDoSize && (
                 <Suspense fallback={null}>
-                <AIDoSize
-                    availableSizes={chiTietsHoatDong
-                        .filter((item) => Number(item.soLuongTon || 0) > 0)
-                        .map((item) => item?.kichCo?.tenKichCo)
-                        .filter(Boolean)}
-                    onSelectSize={(size) => {
-                        const sizeText = String(size);
-                        const variant = chiTietsHoatDong.find((item) => String(item?.kichCo?.tenKichCo) === sizeText && Number(item.soLuongTon || 0) > 0);
-                        if (variant) {
-                            setSelectedSize(variant.kichCo?.tenKichCo || sizeText);
-                            const color = variant.mauSac?.tenMau || selectedColor;
-                            if (color) { setSelectedColor(color); setAnh(layAnhTheoMau(sanPham, color)); }
-                        } else {
-                            alert("Size này hiện đã hết hàng, vui lòng chọn size khác.");
-                        }
-                        setShowAIDoSize(false);
-                    }}
-                    onClose={() => setShowAIDoSize(false)}
-                />
+                    <AIDoSize
+                        availableSizes={chiTietsHoatDong
+                            .filter((item) => Number(item.soLuongTon || 0) > 0)
+                            .map((item) => item?.kichCo?.tenKichCo)
+                            .filter(Boolean)}
+                        onSelectSize={(size) => {
+                            const sizeText = String(size);
+                            const variant = chiTietsHoatDong.find((item) => String(item?.kichCo?.tenKichCo) === sizeText && Number(item.soLuongTon || 0) > 0);
+                            if (variant) {
+                                setSelectedSize(variant.kichCo?.tenKichCo || sizeText);
+                                const color = variant.mauSac?.tenMau || selectedColor;
+                                if (color) { setSelectedColor(color); setAnh(layAnhTheoMau(sanPham, color)); }
+                            } else {
+                                alert("Size này hiện đã hết hàng, vui lòng chọn size khác.");
+                            }
+                            setShowAIDoSize(false);
+                        }}
+                        onClose={() => setShowAIDoSize(false)}
+                    />
                 </Suspense>
             )}
             {showSizeGuide && <SizeGuideModal onClose={() => setShowSizeGuide(false)} />}
@@ -2907,6 +3012,137 @@ function Checkout({ gioHang, gioHangId, setPage, setGioHang, setSelectedVariantI
         return () => { huy = true; huyNghe(); };
     }, [vouchers]);
 
+    /* ====== GỢI Ý VOUCHER CHO ĐƠN HÀNG ======
+       Mỗi voucher đang hoạt động được hỏi backend (/ma-giam-gia/kiem-tra) với tổng tiền + khách hàng hiện tại:
+       - hợp lệ  -> lấy số tiền giảm thật, xếp giảm nhiều nhất lên đầu
+       - không hợp lệ (chưa đủ đơn tối thiểu, hết lượt, chưa đủ hạng...) -> ẩn xuống mục "chưa đủ điều kiện" kèm lý do */
+    const [danhGiaVoucher, setDanhGiaVoucher] = useState({}); // { [id]: { ok, giam, ly } }
+
+    const moTaGiamVoucher = (v) => {
+        const loai = String(v?.loaiGiam || "").toUpperCase();
+        const gt = Number(v?.giaTriGiam || 0);
+        if (loai === "FREESHIP") return "Miễn phí vận chuyển";
+        if (loai === "PHAN_TRAM") return `Giảm ${gt}%${v?.giamToiDa != null ? ` · tối đa ${formatGia(v.giamToiDa)}` : ""}`;
+        return `Giảm ${formatGia(gt)}`;
+    };
+    const tinhGiamDuKien = (v, tong) => {
+        const loai = String(v?.loaiGiam || "").toUpperCase();
+        const gt = Number(v?.giaTriGiam || 0);
+        if (loai === "FREESHIP") return phiShipDiaChi;
+        if (loai === "PHAN_TRAM") {
+            let g = (tong * gt) / 100;
+            if (Number(v?.giamToiDa) > 0) g = Math.min(g, Number(v.giamToiDa));
+            return Math.round(g);
+        }
+        return Math.min(gt, tong);
+    };
+
+    const khoaDanhGia = JSON.stringify([
+        danhSachVoucherActive.map((v) => [v.id, v.maVoucher, v.loaiGiam, v.giaTriGiam, v.giamToiDa, v.donToiThieu, v.soLuong, v.soLuongDaDung]),
+        Math.round(Number(tongTienSale) || 0),
+        Math.round(Number(phiShipDiaChi) || 0),
+    ]);
+
+    useEffect(() => {
+        const tong = Number(tongTienSale) || 0;
+        if (danhSachVoucherActive.length === 0 || tong <= 0) { setDanhGiaVoucher({}); return undefined; }
+        let huy = false;
+        const khId = (() => {
+            try { const raw = localStorage.getItem("taiKhoan"); return raw ? JSON.parse(raw).khachHangId : null; }
+            catch { return null; }
+        })();
+        const chay = async () => {
+            const kq = {};
+            await Promise.all(danhSachVoucherActive.map(async (v) => {
+                const donToiThieu = Number(v.donToiThieu || 0);
+                if (donToiThieu > 0 && tong < donToiThieu) {
+                    kq[v.id] = { ok: false, giam: 0, ly: `Mua thêm ${formatGia(donToiThieu - tong)} để dùng mã này` };
+                    return;
+                }
+                if (v.soLuong != null && Number(v.soLuong) > 0 && Number(v.soLuongDaDung || 0) >= Number(v.soLuong)) {
+                    kq[v.id] = { ok: false, giam: 0, ly: "Đã hết lượt sử dụng" };
+                    return;
+                }
+                try {
+                    const code = String(v.maVoucher || "").trim().toUpperCase();
+                    const r = await fetch(`${API}/ma-giam-gia/kiem-tra`, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            ma: code, maVoucher: code,
+                            tongTien: tong, tongTienHang: tong,
+                            khachHangId: (khId && !Number.isNaN(Number(khId))) ? Number(khId) : null,
+                        }),
+                    });
+                    let d = null;
+                    try { d = await r.json(); } catch { /* bỏ qua */ }
+                    if (!r.ok) {
+                        kq[v.id] = { ok: false, giam: 0, ly: d?.message || d?.error || "Bạn chưa đủ điều kiện dùng mã này" };
+                        return;
+                    }
+                    const loai = String(v.loaiGiam || "").toUpperCase();
+                    const tuServer = Number(d?.tienGiam);
+                    const giam = loai === "FREESHIP"
+                        ? Number(phiShipDiaChi) || 0
+                        : (Number.isFinite(tuServer) && tuServer > 0 ? tuServer : tinhGiamDuKien(v, tong));
+                    kq[v.id] = { ok: true, giam, ly: "" };
+                } catch {
+                    // Lỗi mạng: tạm tính phía client, đến lúc bấm chọn backend vẫn kiểm tra lại
+                    kq[v.id] = { ok: true, giam: tinhGiamDuKien(v, tong), ly: "" };
+                }
+            }));
+            if (!huy) setDanhGiaVoucher(kq);
+        };
+        const t = setTimeout(chay, 250); // gộp các lần đổi liên tiếp
+        return () => { huy = true; clearTimeout(t); };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [khoaDanhGia]);
+
+    const voucherDuDieuKien = danhSachVoucherActive
+        .filter((v) => danhGiaVoucher[v.id]?.ok)
+        .map((v) => ({ v, giam: danhGiaVoucher[v.id].giam }))
+        .sort((a, b) => b.giam - a.giam);
+    const voucherChuaDu = danhSachVoucherActive.filter((v) => danhGiaVoucher[v.id] && !danhGiaVoucher[v.id].ok);
+    const daDanhGiaXong = danhSachVoucherActive.length === 0 || Object.keys(danhGiaVoucher).length > 0;
+
+    const renderVoucherCard = (v, { giam = 0, tot = false, ly = "" } = {}) => {
+        const ma = String(v.maVoucher || "").toUpperCase();
+        const daApDung = vouchers.some((x) => String(x.maVoucher || "").toUpperCase() === ma);
+        const free = String(v.loaiGiam || "").toUpperCase() === "FREESHIP";
+        const khongDung = !!ly;
+        const khoaNut = daApDung || khongDung || vouchers.length >= MAX_VOUCHER;
+        return (
+            <div key={v.id ?? ma} style={{
+                position: "relative", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12,
+                padding: "11px 12px", borderRadius: 9,
+                border: tot && !daApDung ? "1.5px solid #e65336" : "1px dashed #e7b6a9",
+                background: daApDung ? "#f1faf2" : (khongDung ? "#f7f7f7" : "#fffaf8"),
+                opacity: khongDung ? 0.75 : 1,
+            }}>
+                <div style={{ minWidth: 0 }}>
+                    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 7 }}>
+                        <strong style={{ color: khongDung ? "#888" : "#d94d32" }}>{ma || "VOUCHER"}</strong>
+                        <span style={{ fontSize: 11, padding: "2px 6px", borderRadius: 4, background: free ? "#e8f5e9" : "#fff0e9", color: free ? "#287b38" : "#d94d32" }}>{moTaGiamVoucher(v)}</span>
+                        {tot && !daApDung && <span style={{ fontSize: 11, padding: "2px 7px", borderRadius: 4, background: "#e65336", color: "#fff", fontWeight: 700 }}>🔥 Tốt nhất cho đơn này</span>}
+                    </div>
+                    <div style={{ color: "#555", fontSize: 12, marginTop: 4 }}>{v.tenVoucher || "Ưu đãi dành cho đơn hàng"}</div>
+                    {!khongDung && giam > 0 && (
+                        <div style={{ color: "#287b38", fontSize: 12, fontWeight: 700, marginTop: 3 }}>
+                            {free ? `Tiết kiệm phí ship ${formatGia(giam)}` : `Tiết kiệm ${formatGia(giam)}`}
+                        </div>
+                    )}
+                    {Number(v.donToiThieu || 0) > 0 && <div style={{ color: "#777", fontSize: 11, marginTop: 3 }}>Đơn tối thiểu {formatGia(v.donToiThieu)}</div>}
+                    {v.ngayKetThuc && <div style={{ color: "#888", fontSize: 11, marginTop: 2 }}>Hạn dùng: {new Date(v.ngayKetThuc).toLocaleString("vi-VN")}</div>}
+                    {khongDung && <div style={{ color: "#e53935", fontSize: 12, fontWeight: 600, marginTop: 4 }}>{ly}</div>}
+                </div>
+                <button type="button" onClick={() => chonVoucherCoSan(v)} disabled={khoaNut}
+                        style={{ flexShrink: 0, border: "1px solid #e65336", borderRadius: 6, padding: "7px 10px", background: daApDung ? "#f1faf2" : "#fff", color: daApDung ? "#287b38" : "#e65336", fontWeight: 700, fontSize: 12, cursor: khoaNut ? "not-allowed" : "pointer", opacity: khoaNut && !daApDung ? .55 : 1 }}>
+                    {daApDung ? "Đã chọn" : khongDung ? "Chưa đủ" : "Chọn mã"}
+                </button>
+            </div>
+        );
+    };
+
     const chonVoucherCoSan = async (voucher) => {
         if (!voucher?.maVoucher) {
             setVoucherError("Voucher không hợp lệ.");
@@ -3683,208 +3919,45 @@ ${invoiceHtml.outerHTML}
                                 <div style={{ marginTop: 14 }}>
                                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 9 }}>
                                         <strong style={{ fontSize: 13 }}>Voucher</strong>
-
+                                        {voucherDuDieuKien.length > 0 && <span style={{ fontSize: 11, color: "#777" }}>Gợi ý giảm nhiều nhất cho đơn này</span>}
                                     </div>
                                     {dangTaiVoucher ? (
                                         <p style={{ margin: 0, color: "#777", fontSize: 12 }}>Đang tải voucher...</p>
                                     ) : (danhSachVoucherActive.length === 0 && vouchers.length === 0) ? (
                                         <p style={{ margin: 0, color: "#777", fontSize: 12 }}>{loiTaiVoucher || "Hiện chưa có voucher khả dụng."}</p>
+                                    ) : !daDanhGiaXong ? (
+                                        <p style={{ margin: 0, color: "#777", fontSize: 12 }}>Đang tìm voucher phù hợp với đơn hàng...</p>
                                     ) : (
                                         <div style={{ display: "grid", gap: 8 }}>
-                                            {danhSachVoucherActive.map((v) => {
-                                                const ma = String(v.maVoucher || "").toUpperCase();
-                                                const daApDung = vouchers.some((x) => String(x.maVoucher || "").toUpperCase() === ma);
-                                                const free = String(v.loaiGiam || "").toUpperCase() === "FREESHIP";
-                                                const giaTri = Number(v.giaTriGiam || 0);
-                                                const moTaGiam = free ? "Miễn phí vận chuyển" : String(v.loaiGiam || "").toUpperCase() === "PHAN_TRAM" ? `Giảm ${giaTri}%${v.giamToiDa != null ? ` · tối đa ${formatGia(v.giamToiDa)}` : ""}` : `Giảm ${formatGia(giaTri)}`;
-                                                return (
-                                                    <div key={v.id ?? ma} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "11px 12px", border: "1px dashed #e7b6a9", borderRadius: 9, background: daApDung ? "#f1faf2" : "#fffaf8" }}>
-                                                        <div style={{ minWidth: 0 }}>
-                                                            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 7 }}>
-                                                                <strong style={{ color: "#d94d32" }}>{ma || "VOUCHER"}</strong>
-                                                                <span style={{ fontSize: 11, padding: "2px 6px", borderRadius: 4, background: free ? "#e8f5e9" : "#fff0e9", color: free ? "#287b38" : "#d94d32" }}>{moTaGiam}</span>
-                                                            </div>
-                                                            <div style={{ color: "#555", fontSize: 12, marginTop: 4 }}>{v.tenVoucher || "Ưu đãi dành cho đơn hàng"}</div>
-                                                            {Number(v.donToiThieu || 0) > 0 && <div style={{ color: "#777", fontSize: 11, marginTop: 3 }}>Đơn tối thiểu {formatGia(v.donToiThieu)}</div>}
-                                                            {v.ngayKetThuc && <div style={{ color: "#888", fontSize: 11, marginTop: 2 }}>Hạn dùng: {new Date(v.ngayKetThuc).toLocaleString("vi-VN")}</div>}
-                                                        </div>
-                                                        <button type="button" onClick={() => chonVoucherCoSan(v)} disabled={daApDung || vouchers.length >= MAX_VOUCHER} style={{ flexShrink: 0, border: "1px solid #e65336", borderRadius: 6, padding: "7px 10px", background: daApDung ? "#f1faf2" : "#fff", color: daApDung ? "#287b38" : "#e65336", fontWeight: 700, fontSize: 12, cursor: daApDung || vouchers.length >= MAX_VOUCHER ? "not-allowed" : "pointer", opacity: vouchers.length >= MAX_VOUCHER && !daApDung ? .55 : 1 }}>{daApDung ? "Đã chọn" : "Chọn mã"}</button>
-                                                    </div>
-                                                );
-                                            })}
+                                            {voucherDuDieuKien.length === 0 && (
+                                                <p style={{ margin: 0, color: "#777", fontSize: 12 }}>Hiện chưa có voucher nào đủ điều kiện cho đơn hàng này.</p>
+                                            )}
+                                            {voucherDuDieuKien.map(({ v, giam }, idx) => renderVoucherCard(v, { giam, tot: idx === 0 }))}
                                         </div>
                                     )}
                                 </div>
 
-                                <button
-                                    type="button"
-                                    onClick={() => setShowVoucherList((v) => !v)}
-                                    disabled={vouchers.length >= MAX_VOUCHER}
-                                    style={{
-                                        marginTop: 10,
-                                        width: "100%",
-                                        padding: "10px 14px",
-                                        border: "1px dashed #e65336",
-                                        borderRadius: 8,
-                                        background: "#fffaf8",
-                                        color: "#e65336",
-                                        fontWeight: 700,
-                                        fontSize: 13,
-                                        cursor: vouchers.length >= MAX_VOUCHER ? "not-allowed" : "pointer",
-                                        opacity: vouchers.length >= MAX_VOUCHER ? 0.5 : 1,
-                                        display: "flex",
-                                        alignItems: "center",
-                                        justifyContent: "space-between",
-                                    }}
-                                >
-                                    <span>🎁 {showVoucherList ? "Ẩn danh sách" : "Chọn voucher có sẵn"}</span>
-                                    <span>{showVoucherList ? "▲" : "▼"}</span>
-                                </button>
-
-                                {showVoucherList && (
-                                    <div style={{
-                                        marginTop: 10,
-                                        maxHeight: 360,
-                                        overflowY: "auto",
-                                        border: "1px solid #eee",
-                                        borderRadius: 8,
-                                        background: "#fff",
-                                        padding: 8,
-                                    }}>
-                                        {loadingVoucherList && (
-                                            <div style={{ padding: 20, textAlign: "center", color: "#777", fontSize: 13 }}>
-                                                Đang tải voucher...
+                                {voucherChuaDu.length > 0 && (
+                                    <>
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowVoucherList((x) => !x)}
+                                            style={{
+                                                marginTop: 10, width: "100%", padding: "10px 14px",
+                                                border: "1px dashed #bbb", borderRadius: 8, background: "#fafafa",
+                                                color: "#666", fontWeight: 700, fontSize: 13, cursor: "pointer",
+                                                display: "flex", alignItems: "center", justifyContent: "space-between",
+                                            }}
+                                        >
+                                            <span>🔒 Voucher chưa đủ điều kiện ({voucherChuaDu.length})</span>
+                                            <span>{showVoucherList ? "▲" : "▼"}</span>
+                                        </button>
+                                        {showVoucherList && (
+                                            <div style={{ display: "grid", gap: 8, marginTop: 10 }}>
+                                                {voucherChuaDu.map((v) => renderVoucherCard(v, { ly: danhGiaVoucher[v.id]?.ly || "Chưa đủ điều kiện" }))}
                                             </div>
                                         )}
-                                        {!loadingVoucherList && voucherList.length === 0 && (
-                                            <div style={{ padding: 20, textAlign: "center", color: "#777", fontSize: 13 }}>
-                                                Hiện chưa có voucher nào khả dụng.
-                                            </div>
-                                        )}
-                                        {!loadingVoucherList && voucherList.map((v) => {
-                                            const daApDung = vouchers.some((x) => String(x.id) === String(v.id));
-                                            const tongTienHang = Number(tongTienSale || 0);
-                                            const donToiThieu = Number(v.donToiThieu || 0);
-                                            const chuaDuDieuKien = donToiThieu > 0 && tongTienHang < donToiThieu;
-                                            const hetLuot = (v.soLuong ?? 0) > 0 && (v.soLuongDaDung ?? 0) >= v.soLuong;
-                                            const disabled = daApDung || chuaDuDieuKien || hetLuot || vouchers.length >= MAX_VOUCHER;
-
-                                            return (
-                                                <div
-                                                    key={v.id}
-                                                    style={{
-                                                        display: "flex",
-                                                        gap: 12,
-                                                        alignItems: "center",
-                                                        padding: "12px 10px",
-                                                        borderBottom: "1px dashed #eee",
-                                                        opacity: disabled ? 0.5 : 1,
-                                                    }}
-                                                >
-                                                    <div style={{
-                                                        flexShrink: 0,
-                                                        minWidth: 70,
-                                                        textAlign: "center",
-                                                        padding: "10px 6px",
-                                                        borderRadius: 8,
-                                                        background: "#fff3f0",
-                                                        color: "#e53935",
-                                                        fontWeight: 700,
-                                                        fontSize: 15,
-                                                    }}>
-                                                        {v.loaiGiam === "PHAN_TRAM"
-                                                            ? `-${v.giaTriGiam}%`
-                                                            : `-${formatGia(v.giaTriGiam)}`}
-                                                    </div>
-                                                    <div style={{ flex: 1, minWidth: 0 }}>
-                                                        <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 3 }}>
-                                                            {v.tenVoucher || v.maVoucher}
-                                                        </div>
-                                                        <div style={{ fontSize: 12, color: "#666" }}>
-                                                            Mã: <strong style={{ color: "#e65336" }}>{v.maVoucher}</strong>
-                                                        </div>
-                                                        {donToiThieu > 0 && (
-                                                            <div style={{ fontSize: 12, color: chuaDuDieuKien ? "#e53935" : "#666" }}>
-                                                                Đơn tối thiểu: <strong>{formatGia(donToiThieu)}</strong>
-                                                                {chuaDuDieuKien && " (chưa đủ)"}
-                                                            </div>
-                                                        )}
-                                                        {v.giamToiDa > 0 && v.loaiGiam === "PHAN_TRAM" && (
-                                                            <div style={{ fontSize: 12, color: "#666" }}>
-                                                                Giảm tối đa: <strong>{formatGia(v.giamToiDa)}</strong>
-                                                            </div>
-                                                        )}
-                                                        <div style={{ fontSize: 12, color: "#666" }}>
-                                                            HSD: {v.ngayKetThuc ? new Date(v.ngayKetThuc).toLocaleDateString("vi-VN") : "—"}
-                                                        </div>
-                                                        {hetLuot && (
-                                                            <div style={{ fontSize: 12, color: "#e53935", fontWeight: 600 }}>
-                                                                Đã hết lượt sử dụng
-                                                            </div>
-                                                        )}
-                                                    </div>
-                                                    <button
-                                                        type="button"
-                                                        disabled={disabled}
-                                                        onClick={async () => {
-                                                            if (disabled) return;
-                                                            setCheckingVoucher(true);
-                                                            setVoucherError("");
-                                                            try {
-                                                                const khId = (() => {
-                                                                    try {
-                                                                        const raw = localStorage.getItem("taiKhoan");
-                                                                        return raw ? JSON.parse(raw).khachHangId : null;
-                                                                    } catch { return null; }
-                                                                })();
-                                                                const r = await fetch(`${API}/ma-giam-gia/kiem-tra`, {
-                                                                    method: "POST",
-                                                                    headers: { "Content-Type": "application/json" },
-                                                                    body: JSON.stringify({
-                                                                        ma: v.maVoucher,
-                                                                        maVoucher: v.maVoucher,
-                                                                        tongTien: Number(tongTienSale) || 0,
-                                                                        tongTienHang: Number(tongTienSale) || 0,
-                                                                        khachHangId: (khId && !Number.isNaN(Number(khId))) ? Number(khId) : null,
-                                                                    }),
-                                                                });
-                                                                const d = await r.json();
-                                                                if (!r.ok) throw new Error(d.message || "Mã không hợp lệ");
-                                                                // Ghi đè mảng vouchers
-                                                                setVouchers([{
-                                                                    ...d,
-                                                                    id: d.id ?? d.voucherId ?? v.id,
-                                                                    maVoucher: d.maVoucher || v.maVoucher,
-                                                                    tenVoucher: d.tenVoucher || v.tenVoucher || v.maVoucher,
-                                                                    loaiGiam: d.loaiGiam || v.loaiGiam,
-                                                                    giaTriGiam: d.giaTriGiam ?? v.giaTriGiam,
-                                                                }]);
-                                                                setShowVoucherList(false);
-                                                                setShowVoucherList(false);
-                                                            } catch (e) {
-                                                                setVoucherError(e.message || "Mã không hợp lệ");
-                                                            } finally {
-                                                                setCheckingVoucher(false);
-                                                            }
-                                                        }}
-                                                        style={{
-                                                            flexShrink: 0,
-                                                            padding: "8px 14px",
-                                                            border: daApDung ? "none" : "1px solid #e65336",
-                                                            borderRadius: 6,
-                                                            background: daApDung ? "#eee" : "#fff",
-                                                            color: daApDung ? "#999" : "#e65336",
-                                                            fontWeight: 700,
-                                                            fontSize: 12,
-                                                            cursor: disabled ? "not-allowed" : "pointer",
-                                                        }}
-                                                    >
-                                                        {daApDung ? "Đã dùng" : chuaDuDieuKien ? "Chưa đủ" : hetLuot ? "Hết" : "Chọn"}
-                                                    </button>
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
+                                    </>
                                 )}
 
                                 {voucherError && <span style={{ color: "#e53935", fontSize: 12, marginTop: 6, display: "block" }}>{voucherError}</span>}

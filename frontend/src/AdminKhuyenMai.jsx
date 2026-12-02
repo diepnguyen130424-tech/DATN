@@ -26,27 +26,48 @@ function formatDate(str) {
     try { return new Date(str).toLocaleDateString("vi-VN"); } catch { return str; }
 }
 
-function getTrangThaiThuc(item) {
-    if (item?.trangThai === "HET_HAN" || item?.trangThai === "NGUNG_HOAT_DONG") return "HET_HAN";
+// Cờ bật / tắt thủ công (cột "Hoạt động" + công tắc)
+const TT_BAT = "HOAT_DONG";
+const TT_TAT = "NGUNG_HOAT_DONG";
+
+function isBat(item) {
+    return item?.trangThai !== TT_TAT && item?.trangThai !== "HET_HAN";
+}
+
+// Trạng thái theo thời gian (cột "Trạng thái"): sắp diễn ra / đang diễn ra / đã kết thúc
+function getTrangThaiThoiGian(item) {
     const now = new Date();
     if (item?.ngayBatDau) {
         const bd = new Date(item.ngayBatDau);
-        if (!Number.isNaN(bd.getTime()) && now < bd) return "HET_HAN";
+        if (!Number.isNaN(bd.getTime()) && now < bd) return "SAP_DIEN_RA";
     }
     if (item?.ngayKetThuc) {
         const kt = new Date(item.ngayKetThuc);
         if (!Number.isNaN(kt.getTime())) {
             const hetHan = new Date(kt);
             hetHan.setHours(23, 59, 59, 999);
-            if (now > hetHan) return "HET_HAN";
+            if (now > hetHan) return "DA_KET_THUC";
         }
     }
-    return "HOAT_DONG";
+    return "DANG_DIEN_RA";
 }
 
-function getTrangThaiLabel(trangThai) {
-    if (trangThai === "HOAT_DONG") return "Hoạt động";
-    return "Hết hạn";
+const THOI_GIAN_LABEL = {
+    SAP_DIEN_RA: "Sắp diễn ra",
+    DANG_DIEN_RA: "Đang diễn ra",
+    DA_KET_THUC: "Đã kết thúc",
+};
+
+function getPageNumbers(current, total) {
+    if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+    const pages = [1];
+    const from = Math.max(2, current - 1);
+    const to = Math.min(total - 1, current + 1);
+    if (from > 2) pages.push("...");
+    for (let i = from; i <= to; i++) pages.push(i);
+    if (to < total - 1) pages.push("...");
+    pages.push(total);
+    return pages;
 }
 
 // Bỏ dấu tiếng Việt để tìm kiếm "giay" vẫn ra "Giày"
@@ -102,6 +123,8 @@ export default function AdminKhuyenMai() {
 
     const [search, setSearch] = useState("");
     const [filterTrangThai, setFilterTrangThai] = useState("TAT_CA");
+    const [filterHoatDong, setFilterHoatDong] = useState("TAT_CA");
+    const [togglingId, setTogglingId] = useState(null);
     const [filterStartDate, setFilterStartDate] = useState("");
     const [filterEndDate, setFilterEndDate] = useState("");
 
@@ -226,7 +249,7 @@ export default function AdminKhuyenMai() {
             giamToiDa: v.giamToiDa ?? "",
             ngayBatDau: v.ngayBatDau ? v.ngayBatDau.slice(0, 16) : "",
             ngayKetThuc: v.ngayKetThuc ? v.ngayKetThuc.slice(0, 16) : "",
-            trangThai: (v.trangThai === "HET_HAN" || v.trangThai === "NGUNG_HOAT_DONG") ? "HET_HAN" : (v.trangThai || "HOAT_DONG"),
+            trangThai: isBat(v) ? TT_BAT : TT_TAT,
         });
 
         const btIds = (v.bienThes || []).map((x) => x.sanPhamChiTietId);
@@ -386,6 +409,59 @@ export default function AdminKhuyenMai() {
         );
     };
 
+    // ===== Bật / tắt chương trình bằng công tắc =====
+    const handleToggle = async (v) => {
+        if (togglingId === v.id) return;
+        const trangThaiMoi = isBat(v) ? TT_TAT : TT_BAT;
+        const oldList = danhSach;
+        const optimistic = danhSach.map((i) => (i.id === v.id ? { ...i, trangThai: trangThaiMoi } : i));
+        setDanhSach(optimistic);
+        writeCache(optimistic);
+        setTogglingId(v.id);
+
+        try {
+            const body = {
+                tenChuongTrinh: v.tenChuongTrinh,
+                loaiGiam: v.loaiGiam,
+                giaTriGiam: Number(v.giaTriGiam),
+                giamToiDa: v.loaiGiam === "PHAN_TRAM" ? (v.giamToiDa ? Number(v.giamToiDa) : null) : null,
+                ngayBatDau: String(v.ngayBatDau).slice(0, 16) + ":00",
+                ngayKetThuc: String(v.ngayKetThuc).slice(0, 16) + ":00",
+                trangThai: trangThaiMoi,
+                phamViApDung: "BIEN_THE",
+                bienTheIds: (v.bienThes || []).map((x) => x.sanPhamChiTietId),
+                thuongHieuId: null,
+                sanPhamIds: null,
+            };
+            const res = await fetch(`${API}/chuong-trinh-giam-gia/${v.id}`, {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(body),
+            });
+            if (!res.ok) {
+                const text = await res.text();
+                let msg = "Cập nhật trạng thái thất bại";
+                try { const j = JSON.parse(text); msg = j.message || msg; } catch { msg = text || msg; }
+                throw new Error(msg);
+            }
+            try {
+                const saved = await res.json();
+                if (saved && saved.id === v.id) {
+                    const merged = optimistic.map((i) => (i.id === v.id ? saved : i));
+                    setDanhSach(merged);
+                    writeCache(merged);
+                }
+            } catch {}
+            setTimeout(() => loadDanhSach(true), 400);
+        } catch (err) {
+            setDanhSach(oldList);
+            writeCache(oldList);
+            alert(err.message);
+        } finally {
+            setTogglingId(null);
+        }
+    };
+
     // ⭐ HÀM XỬ LÝ CLICK SẮP XẾP
     const requestSort = (key) => {
         let direction = 'asc';
@@ -400,8 +476,8 @@ export default function AdminKhuyenMai() {
         .filter((v) => {
             const kw = search.trim().toLowerCase();
             const matchKw = !kw || v.tenChuongTrinh?.toLowerCase().includes(kw);
-            const ttThuc = getTrangThaiThuc(v);
-            const matchTT = filterTrangThai === "TAT_CA" || ttThuc === filterTrangThai;
+            const matchTT = filterTrangThai === "TAT_CA" || getTrangThaiThoiGian(v) === filterTrangThai;
+            const matchHD = filterHoatDong === "TAT_CA" || (filterHoatDong === "BAT" ? isBat(v) : !isBat(v));
             let matchTime = true;
             if (v.ngayBatDau) {
                 const vDate = new Date(v.ngayBatDau).setHours(0, 0, 0, 0);
@@ -416,7 +492,7 @@ export default function AdminKhuyenMai() {
             } else if (filterStartDate || filterEndDate) {
                 matchTime = false;
             }
-            return matchKw && matchTT && matchTime;
+            return matchKw && matchTT && matchHD && matchTime;
         })
         // ⭐ SẮP XẾP THEO CẤU HÌNH (MẶC ĐỊNH ID GIẢM DẦN)
         .sort((a, b) => {
@@ -435,7 +511,7 @@ export default function AdminKhuyenMai() {
 
     const totalPages = Math.max(1, Math.ceil(filtered.length / itemsPerPage));
 
-    useEffect(() => { setCurrentPage(1); }, [search, filterTrangThai, filterStartDate, filterEndDate, sortConfig]);
+    useEffect(() => { setCurrentPage(1); }, [search, filterTrangThai, filterHoatDong, filterStartDate, filterEndDate, sortConfig]);
     useEffect(() => { setCurrentPage((page) => Math.min(page, totalPages)); }, [totalPages]);
 
     const currentItems = filtered.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
@@ -520,7 +596,7 @@ export default function AdminKhuyenMai() {
                                 <label className="km-label">Trạng thái</label>
                                 <select className="km-input-base" value={form.trangThai} onChange={(e) => handleChange("trangThai", e.target.value)}>
                                     <option value="HOAT_DONG">Hoạt động</option>
-                                    <option value="HET_HAN">Hết hạn</option>
+                                    <option value="NGUNG_HOAT_DONG">Không hoạt động</option>
                                 </select>
                             </div>
                         </div>
@@ -712,8 +788,14 @@ export default function AdminKhuyenMai() {
                 <input className="km-input-base km-filter-search" placeholder="Tìm theo tên chương trình..." value={search} onChange={(e) => setSearch(e.target.value)} />
                 <select className="km-input-base km-filter-select" value={filterTrangThai} onChange={(e) => setFilterTrangThai(e.target.value)}>
                     <option value="TAT_CA">Tất cả trạng thái</option>
-                    <option value="HOAT_DONG">Hoạt động</option>
-                    <option value="HET_HAN">Hết hạn</option>
+                    <option value="SAP_DIEN_RA">Sắp diễn ra</option>
+                    <option value="DANG_DIEN_RA">Đang diễn ra</option>
+                    <option value="DA_KET_THUC">Đã kết thúc</option>
+                </select>
+                <select className="km-input-base km-filter-select" value={filterHoatDong} onChange={(e) => setFilterHoatDong(e.target.value)}>
+                    <option value="TAT_CA">Tất cả hoạt động</option>
+                    <option value="BAT">Hoạt động</option>
+                    <option value="TAT">Không hoạt động</option>
                 </select>
                 <div className="km-date-group">
                     <span>Từ:</span>
@@ -737,75 +819,80 @@ export default function AdminKhuyenMai() {
                         <h2>Danh sách chương trình</h2>
                         <span>{filtered.length} chương trình</span>
                     </div>
-                    <table className="km-table">
-                        <thead>
-                        <tr>
-                            {/* ⭐ CỘT ID CÓ THỂ CLICK ĐỂ SẮP XẾP */}
-                            <th
-                                onClick={() => requestSort('id')}
-                                style={{ cursor: 'pointer', userSelect: 'none' }}
-                                title="Click để sắp xếp theo ID"
-                            >
-                                ID <SortIcon active={sortConfig.key === "id"} direction={sortConfig.direction} />
-                            </th>
-
-                            {/* ⭐ CỘT TÊN CÓ THỂ CLICK ĐỂ SẮP XẾP */}
-                            <th
-                                onClick={() => requestSort('tenChuongTrinh')}
-                                style={{ cursor: 'pointer', userSelect: 'none' }}
-                                title="Click để sắp xếp theo Tên"
-                            >
-                                Tên chương trình <SortIcon active={sortConfig.key === "tenChuongTrinh"} direction={sortConfig.direction} />
-                            </th>
-
-                            <th>Loại giảm</th>
-                            <th>Giá trị</th>
-                            <th>Bắt đầu</th>
-                            <th>Kết thúc</th>
-                            <th>Áp dụng cho</th>
-                            <th>Trạng thái</th>
-                            <th>Thao tác</th>
-                        </tr>
-                        </thead>
-                        <tbody>
-                        {currentItems.map((v) => (
-                            <tr key={v.id}>
-                                <td><strong>#{v.id}</strong></td>
-                                <td><strong>{v.tenChuongTrinh}</strong></td>
-                                <td>{v.loaiGiam === "PHAN_TRAM" ? "Phần trăm" : "Số tiền"}</td>
-                                <td>{v.loaiGiam === "PHAN_TRAM" ? `${v.giaTriGiam}%` : formatGia(v.giaTriGiam)}</td>
-                                <td>{formatDate(v.ngayBatDau)}</td>
-                                <td>{formatDate(v.ngayKetThuc)}</td>
-                                <td><span className="km-badge km-badge-success">{(v.bienThes || []).length} biến thể</span></td>
-                                <td>
-                                    {(() => {
-                                        const ttThuc = getTrangThaiThuc(v);
-                                        const isActive = ttThuc === "HOAT_DONG";
-                                        return <span className={`km-badge ${isActive ? 'km-badge-success' : 'km-badge-danger'}`}>{getTrangThaiLabel(ttThuc)}</span>;
-                                    })()}
-                                </td>
-                                <td style={{ whiteSpace: "nowrap" }}>
-                                    <button className="km-btn-action km-btn-edit" onClick={() => openEdit(v)}>Sửa</button>
-                                    <button className="km-btn-action km-btn-delete" onClick={() => handleDelete(v)}>Xóa</button>
-                                </td>
+                    <div className="km-table-scroll">
+                        <table className="km-table">
+                            <thead>
+                            <tr>
+                                <th onClick={() => requestSort('id')} style={{ cursor: 'pointer', userSelect: 'none' }} title="Click để sắp xếp theo ID">
+                                    ID <SortIcon active={sortConfig.key === "id"} direction={sortConfig.direction} />
+                                </th>
+                                <th onClick={() => requestSort('tenChuongTrinh')} style={{ cursor: 'pointer', userSelect: 'none' }} title="Click để sắp xếp theo Tên">
+                                    Tên chương trình <SortIcon active={sortConfig.key === "tenChuongTrinh"} direction={sortConfig.direction} />
+                                </th>
+                                <th>Mức giảm</th>
+                                <th>Áp dụng cho</th>
+                                <th>Thời gian</th>
+                                <th>Trạng thái</th>
+                                <th>Hoạt động</th>
+                                <th>Thao tác</th>
                             </tr>
-                        ))}
-                        {filtered.length === 0 && <tr><td colSpan={9} style={{ textAlign: "center", padding: 30, color: "var(--text-muted)" }}>Không có chương trình nào</td></tr>}
+                            </thead>
+                            <tbody>
+                            {currentItems.map((v) => {
+                                const tg = getTrangThaiThoiGian(v);
+                                const bat = isBat(v);
+                                return (
+                                    <tr key={v.id}>
+                                        <td><strong>#{v.id}</strong></td>
+                                        <td><strong>{v.tenChuongTrinh}</strong></td>
+                                        <td>
+                                            <div className="km-cell-stack">
+                                                <span>{v.loaiGiam === "PHAN_TRAM" ? `${v.giaTriGiam}%` : formatGia(v.giaTriGiam)}</span>
+                                                {v.loaiGiam === "PHAN_TRAM" && v.giamToiDa
+                                                    ? <small>Tối đa: {formatGia(v.giamToiDa)}</small>
+                                                    : <small>{v.loaiGiam === "PHAN_TRAM" ? "Không giới hạn" : "Giảm theo số tiền"}</small>}
+                                            </div>
+                                        </td>
+                                        <td><span className="km-chip km-chip-info">{(v.bienThes || []).length} biến thể</span></td>
+                                        <td>
+                                            <div className="km-cell-stack km-time">
+                                                <span>BĐ: {formatDate(v.ngayBatDau)}</span>
+                                                <span className="km-time-end">KT: {formatDate(v.ngayKetThuc)}</span>
+                                            </div>
+                                        </td>
+                                        <td><span className={`km-chip km-tt-${tg}`}>{THOI_GIAN_LABEL[tg]}</span></td>
+                                        <td><span className={`km-pill ${bat ? "km-pill-on" : "km-pill-off"}`}>{bat ? "Hoạt động" : "Không hoạt động"}</span></td>
+                                        <td>
+                                            <div className="km-actions">
+                                                <button className="km-btn-action km-btn-edit" onClick={() => openEdit(v)}>Sửa</button>
+                                                <button className="km-btn-action km-btn-delete" onClick={() => handleDelete(v)}>Xóa</button>
+                                                <label className="km-switch" title={bat ? "Bấm để tắt chương trình" : "Bấm để bật chương trình"}>
+                                                    <input type="checkbox" checked={bat} disabled={togglingId === v.id} onChange={() => handleToggle(v)} />
+                                                    <span className="km-switch-slider" />
+                                                </label>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                );
+                            })}
+                            {filtered.length === 0 && <tr><td colSpan={8} style={{ textAlign: "center", padding: 30, color: "var(--text-muted)" }}>Không có chương trình nào</td></tr>}
+                            </tbody>
+                        </table>
+                    </div>
 
-                        {/* Phân trang */}
-                        <tr>
-                            <td colSpan={9}>
-                                {filtered.length > 0 && (
-                                    <div className="km-pagination">
-                                        <button className="km-page-btn" onClick={() => setCurrentPage((p) => Math.max(1, p - 1))} disabled={currentPage === 1}>←</button>
-                                        <span style={{ padding: "0 10px", color: "var(--text-muted)" }}>Trang {currentPage} / {totalPages}</span>
-                                        <button className="km-page-btn" onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))} disabled={currentPage === totalPages}>→</button>
-                                    </div>
-                                )}
-                            </td>
-                        </tr>
-                        </tbody>
-                    </table>
+                    {filtered.length > 0 && (
+                        <div className="km-pagination">
+                            <button className="km-page-btn" onClick={() => setCurrentPage((p) => Math.max(1, p - 1))} disabled={currentPage === 1}>←</button>
+                            {getPageNumbers(currentPage, totalPages).map((n, i) =>
+                                n === "..." ? (
+                                    <span key={`dots-${i}`} className="km-page-dots">…</span>
+                                ) : (
+                                    <button key={n} className={`km-page-btn ${n === currentPage ? "active" : ""}`} onClick={() => setCurrentPage(n)}>{n}</button>
+                                )
+                            )}
+                            <button className="km-page-btn" onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))} disabled={currentPage === totalPages}>→</button>
+                        </div>
+                    )}
                 </div>
             )}
         </div>
