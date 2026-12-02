@@ -40,6 +40,7 @@ const VOUCHER_POLL_MS = 1000;   // dự phòng: 10 giây kiểm tra voucher 1 l�
 const VOUCHER_NOTI_MAX = 30;     // giữ tối đa 30 thông báo
 // Các mốc nhắc "sắp hết hạn", xếp từ XA đến GẦN hạn (mỗi mốc báo 1 lần). Thêm / bớt / đổi số tùy ý.
 const MOC_SAP_HET_HAN_MS = [24 * 60 * 60 * 1000, 30 * 60 * 1000]; // còn 24 giờ, rồi còn 30 phút
+const SO_GOI_Y_TOI_DA = 3; // chỉ gợi ý tối đa 3 voucher giảm nhiều nhất; phần còn lại nằm trong "Voucher của tôi"
 const nhanMoc = (ms) => (ms >= 3600000 ? `${Math.round(ms / 3600000)} giờ` : `${Math.round(ms / 60000)} phút`);
 const HETHAN_LAM_MOI_MS = 15000;            // 15 giây lấy lại danh sách voucher / khuyến mãi đang chạy để theo dõi hạn
 
@@ -3261,6 +3262,9 @@ function Checkout({ gioHang, gioHangId, setPage, setGioHang, setSelectedVariantI
         .map((v) => ({ v, giam: danhGiaVoucher[v.id].giam }))
         .sort((a, b) => b.giam - a.giam);
     const voucherChuaDu = danhSachVoucherActive.filter((v) => danhGiaVoucher[v.id] && !danhGiaVoucher[v.id].ok);
+    const voucherGoiY = voucherDuDieuKien.slice(0, SO_GOI_Y_TOI_DA);              // hiện ngay ở trên
+    const voucherDungDuocConLai = voucherDuDieuKien.slice(SO_GOI_Y_TOI_DA);       // dùng được nhưng nằm trong "Voucher của tôi"
+    const tongVoucherCuaToi = voucherDungDuocConLai.length + voucherChuaDu.length;
     const daDanhGiaXong = danhSachVoucherActive.length === 0 || Object.keys(danhGiaVoucher).length > 0;
 
     const renderVoucherCard = (v, { giam = 0, tot = false, ly = "" } = {}) => {
@@ -4090,29 +4094,48 @@ ${invoiceHtml.outerHTML}
                                             {voucherDuDieuKien.length === 0 && (
                                                 <p style={{ margin: 0, color: "#777", fontSize: 12 }}>Hiện chưa có voucher nào đủ điều kiện cho đơn hàng này.</p>
                                             )}
-                                            {voucherDuDieuKien.map(({ v, giam }, idx) => renderVoucherCard(v, { giam, tot: idx === 0 }))}
+                                            {voucherGoiY.map(({ v, giam }, idx) => renderVoucherCard(v, { giam, tot: idx === 0 }))}
                                         </div>
                                     )}
                                 </div>
 
-                                {voucherChuaDu.length > 0 && (
+                                {tongVoucherCuaToi > 0 && (
                                     <>
                                         <button
                                             type="button"
                                             onClick={() => setShowVoucherList((x) => !x)}
                                             style={{
                                                 marginTop: 10, width: "100%", padding: "10px 14px",
-                                                border: "1px dashed #bbb", borderRadius: 8, background: "#fafafa",
-                                                color: "#666", fontWeight: 700, fontSize: 13, cursor: "pointer",
+                                                border: "1px dashed #e65336", borderRadius: 8, background: "#fffaf8",
+                                                color: "#e65336", fontWeight: 700, fontSize: 13, cursor: "pointer",
                                                 display: "flex", alignItems: "center", justifyContent: "space-between",
                                             }}
                                         >
-                                            <span>🔒 Voucher chưa đủ điều kiện ({voucherChuaDu.length})</span>
+                                            <span>🎟️ Voucher của tôi ({tongVoucherCuaToi})</span>
                                             <span>{showVoucherList ? "▲" : "▼"}</span>
                                         </button>
                                         {showVoucherList && (
-                                            <div style={{ display: "grid", gap: 8, marginTop: 10 }}>
-                                                {voucherChuaDu.map((v) => renderVoucherCard(v, { ly: danhGiaVoucher[v.id]?.ly || "Chưa đủ điều kiện" }))}
+                                            <div style={{ marginTop: 10, padding: 10, border: "1px solid #eee", borderRadius: 8, background: "#fff", maxHeight: 460, overflowY: "auto", display: "grid", gap: 14 }}>
+                                                <div>
+                                                    <div style={{ fontSize: 13, fontWeight: 700, color: "#287b38", marginBottom: 8 }}>
+                                                        ✅ Voucher dùng được ({voucherDungDuocConLai.length})
+                                                    </div>
+                                                    <div style={{ display: "grid", gap: 8 }}>
+                                                        {voucherDungDuocConLai.length === 0
+                                                            ? <p style={{ margin: 0, color: "#888", fontSize: 12 }}>Không còn voucher dùng được nào khác.</p>
+                                                            : voucherDungDuocConLai.map(({ v, giam }) => renderVoucherCard(v, { giam }))}
+                                                    </div>
+                                                </div>
+                                                <div>
+                                                    <div style={{ fontSize: 13, fontWeight: 700, color: "#666", marginBottom: 8 }}>
+                                                        🔒 Voucher chưa đủ điều kiện ({voucherChuaDu.length})
+                                                    </div>
+                                                    <div style={{ display: "grid", gap: 8 }}>
+                                                        {voucherChuaDu.length === 0
+                                                            ? <p style={{ margin: 0, color: "#888", fontSize: 12 }}>Không có voucher nào.</p>
+                                                            : voucherChuaDu.map((v) => renderVoucherCard(v, { ly: danhGiaVoucher[v.id]?.ly || "Chưa đủ điều kiện" }))}
+                                                    </div>
+                                                </div>
                                             </div>
                                         )}
                                     </>
