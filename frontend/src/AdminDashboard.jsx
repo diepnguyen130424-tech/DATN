@@ -1546,14 +1546,41 @@ function HoaDonContent({ taiKhoan }) {
 
                 <section className="hd-section">
                     <div className="hd-section-head"><h3>Thanh toán</h3></div>
-                    {thanhToan ? (<div className="hd-info" style={{ gridTemplateColumns: "repeat(4, minmax(0, 1fr))" }}>
-                        <div><span>Phương thức</span><strong>{tenPhuongThuc(thanhToan.phuongThuc)}</strong></div>
-                        <div><span>Số tiền</span><strong>{formatTien(thanhToan.soTien)}</strong></div>
-                        <div><span>Trạng thái</span><strong>{tenTrangThaiThanhToan(thanhToan.trangThai)}</strong></div>
-                        <div><span>Ngày thanh toán</span><strong>{formatNgay(thanhToan.ngayThanhToan)}</strong></div>
-                    </div>) : (<div className="hd-muted">
-                        Chưa có thông tin thanh toán.
-                    </div>)}
+                    {(() => {
+                        const ds = Array.isArray(thanhToan)
+                            ? thanhToan
+                            : (thanhToan ? [thanhToan] : []);
+                        if (!ds.length) {
+                            return <div className="hd-muted">Chưa có thông tin thanh toán.</div>;
+                        }
+                        if (ds.length === 1) {
+                            const tt = ds[0];
+                            return (
+                                <div className="hd-info" style={{ gridTemplateColumns: "repeat(4, minmax(0, 1fr))" }}>
+                                    <div><span>Phương thức</span><strong>{tenPhuongThuc(tt.phuongThuc)}</strong></div>
+                                    <div><span>Số tiền</span><strong>{formatTien(tt.soTien)}</strong></div>
+                                    <div><span>Trạng thái</span><strong>{tenTrangThaiThanhToan(tt.trangThai)}</strong></div>
+                                    <div><span>Ngày thanh toán</span><strong>{formatNgay(tt.ngayThanhToan)}</strong></div>
+                                </div>
+                            );
+                        }
+                        return (
+                            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                                <div className="hd-info" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))" }}>
+                                    <div><span>Phương thức</span><strong>Kết hợp</strong></div>
+                                    <div><span>Tổng</span><strong>{formatTien(ds.reduce((s, x) => s + Number(x.soTien || 0), 0))}</strong></div>
+                                </div>
+                                {ds.map((tt) => (
+                                    <div key={tt.id || tt.phuongThuc} className="hd-info" style={{ gridTemplateColumns: "repeat(4, minmax(0, 1fr))", background: "#fafbfc", borderRadius: 8, padding: "8px 12px" }}>
+                                        <div><span>Phương thức</span><strong>{tenPhuongThuc(tt.phuongThuc)}</strong></div>
+                                        <div><span>Số tiền</span><strong>{formatTien(tt.soTien)}</strong></div>
+                                        <div><span>Trạng thái</span><strong>{tenTrangThaiThanhToan(tt.trangThai)}</strong></div>
+                                        <div><span>Ngày thanh toán</span><strong>{formatNgay(tt.ngayThanhToan)}</strong></div>
+                                    </div>
+                                ))}
+                            </div>
+                        );
+                    })()}
                 </section>
 
                 <details className="hd-section">
@@ -3810,7 +3837,7 @@ function printAdminPosInvoice() {
     document.body.appendChild(iframe);
 }
 
-export function BanHangTaiQuayContent() {
+export function BanHangTaiQuayContent({ taiKhoan = null, nhanVienId = null } = {}) {
     // Tài khoản nhận tiền cố định của FShop; VietQR tự điền số tiền và nội dung theo đơn.
     const BANK_ID = "MB";
     const BANK_ACCOUNT_NO = "0867596002";
@@ -4295,6 +4322,10 @@ export function BanHangTaiQuayContent() {
 
             tenKhach: tenKhach.trim() || null,
             soDienThoaiKhach: soDienThoaiKhach.trim() || null,
+
+            // Ghi nhận tài khoản / nhân viên thao tác tại quầy
+            taiKhoanId: taiKhoan?.id || null,
+            nhanVienId: nhanVienId || null,
 
             // Tiền mặt thực tế dùng để thanh toán hóa đơn
             soTienMat:
@@ -4959,7 +4990,7 @@ export default function AdminDashboard({ dangXuat, taiKhoan, }) {
 
             <div className="admin-main-body">
                 {activeMenu === "dashboard" && <DashboardContent />}
-                {activeMenu === "ban-hang" && <BanHangTaiQuayContent />}
+                {activeMenu === "ban-hang" && <BanHangTaiQuayContent taiKhoan={taiKhoan} />}
                 {activeMenu === "san-pham" && <AdminProducts onMenu={chonMenu} />}
                 {activeMenu === "thuong-hieu" && <AdminThuongHieu />}
                 {activeMenu === "kich-co" && <AdminKichCo />}

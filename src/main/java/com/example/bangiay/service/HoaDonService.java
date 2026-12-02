@@ -538,9 +538,15 @@ public class HoaDonService {
         );
 
 
-        // ⭐ GÁN VOUCHER GIẢM GIÁ
-        // GÁN VOUCHER GIẢM GIÁ
+        // ⭐ GÁN VOUCHER GIẢM GIÁ + snapshot mức giảm tại thời điểm đặt
         hoaDon.setVoucher(voucher);
+        if (voucher != null) {
+            hoaDon.setVoucherLoaiGiam(voucher.getLoaiGiam());
+            hoaDon.setVoucherGiaTriGiam(voucher.getGiaTriGiam());
+            hoaDon.setVoucherGiamToiDa(voucher.getGiamToiDa());
+            hoaDon.setVoucherMa(voucher.getMaVoucher());
+            hoaDon.setVoucherTen(voucher.getTenVoucher());
+        }
 
 // GÁN VOUCHER FREESHIP
         hoaDon.setVoucherFreeship(voucherFreeship);
@@ -561,6 +567,7 @@ public class HoaDonService {
         );
 
 
+        // tienGiam là số tiền giảm đã chốt — không tính lại từ voucher sau này
         hoaDon.setTienGiam(
                 tienGiam
         );
@@ -1315,12 +1322,14 @@ public class HoaDonService {
                         );
 
 
-// 6. TẠO THANH TOÁN
+// 6. TẠO THANH TOÁN (ghi nhận phương thức + thời điểm)
         String phuongThuc = request.getPhuongThucThanhToan();
 
         if (phuongThuc == null || phuongThuc.trim().isEmpty()) {
             phuongThuc = "TIEN_MAT";
         }
+
+        LocalDateTime thoiDiemThanhToan = LocalDateTime.now();
 
         if ("KET_HOP".equalsIgnoreCase(phuongThuc)) {
 
@@ -1357,11 +1366,12 @@ public class HoaDonService {
             if (soTienMat.compareTo(BigDecimal.ZERO) > 0) {
 
                 ThanhToan tienMat = ThanhToan.builder()
-                        .hoaDon(hoaDon)
+                        .hoaDon(hoaDonCapNhat)
                         .phuongThuc("TIEN_MAT")
                         .soTien(soTienMat)
                         .trangThai("DA_THANH_TOAN")
-                        .maGiaoDich("TM_" + hoaDon.getId())
+                        .maGiaoDich("TM_" + hoaDonCapNhat.getId())
+                        .ngayThanhToan(thoiDiemThanhToan)
                         .build();
 
                 thanhToanRepository.save(tienMat);
@@ -1371,11 +1381,12 @@ public class HoaDonService {
             if (soTienChuyenKhoan.compareTo(BigDecimal.ZERO) > 0) {
 
                 ThanhToan chuyenKhoan = ThanhToan.builder()
-                        .hoaDon(hoaDon)
+                        .hoaDon(hoaDonCapNhat)
                         .phuongThuc("CHUYEN_KHOAN")
                         .soTien(soTienChuyenKhoan)
                         .trangThai("DA_THANH_TOAN")
-                        .maGiaoDich("CK_" + hoaDon.getId())
+                        .maGiaoDich("CK_" + hoaDonCapNhat.getId())
+                        .ngayThanhToan(thoiDiemThanhToan)
                         .build();
 
                 thanhToanRepository.save(chuyenKhoan);
@@ -1386,11 +1397,12 @@ public class HoaDonService {
         } else {
 
             ThanhToan thanhToan = ThanhToan.builder()
-                    .hoaDon(hoaDon)
-                    .phuongThuc(phuongThuc)
+                    .hoaDon(hoaDonCapNhat)
+                    .phuongThuc(phuongThuc.trim().toUpperCase())
                     .soTien(tongTienHang)
                     .trangThai("DA_THANH_TOAN")
-                    .maGiaoDich(phuongThuc + "_" + hoaDon.getId())
+                    .maGiaoDich(phuongThuc.trim().toUpperCase() + "_" + hoaDonCapNhat.getId())
+                    .ngayThanhToan(thoiDiemThanhToan)
                     .build();
 
             thanhToanRepository.save(thanhToan);
@@ -1419,8 +1431,15 @@ public class HoaDonService {
         );
 
 
+        String tenPhuongThuc = switch (phuongThuc == null ? "" : phuongThuc.trim().toUpperCase()) {
+            case "TIEN_MAT" -> "Tiền mặt";
+            case "CHUYEN_KHOAN" -> "Chuyển khoản";
+            case "MOMO" -> "MoMo";
+            case "KET_HOP" -> "Kết hợp";
+            default -> phuongThuc;
+        };
         lichSu.setGhiChu(
-                "Tạo hóa đơn tại quầy"
+                "Tạo hóa đơn tại quầy · Thanh toán: " + tenPhuongThuc
         );
 
         ganNguoiThaoTac(
@@ -1533,8 +1552,8 @@ public class HoaDonService {
                 hoaDonCapNhat.getKhachHang() != null
                         ? String.valueOf(hoaDonCapNhat.getKhachHang().getId())
                         : hoaDonCapNhat.getKhachHangQuay() != null
-                          ? String.valueOf(hoaDonCapNhat.getKhachHangQuay().getId())
-                          : null
+                        ? String.valueOf(hoaDonCapNhat.getKhachHangQuay().getId())
+                        : null
         );
 
 
@@ -1664,6 +1683,11 @@ public class HoaDonService {
                 .stream()
                 .findFirst()
                 .orElse(null);
+    }
+
+    public List<ThanhToan> getThanhToanListByHoaDonId(Long hoaDonId) {
+        if (hoaDonId == null) return List.of();
+        return thanhToanRepository.findByHoaDon_Id(hoaDonId);
     }
 
     public List<ThanhToan> getThanhToanByHoaDonIds(List<Long> hoaDonIds) {

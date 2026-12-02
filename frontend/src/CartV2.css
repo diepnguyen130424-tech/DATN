@@ -1,0 +1,83 @@
+/* ===== Giỏ hàng v2 — FShop ===== */
+.cartx-layout{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:24px;align-items:start;margin-top:8px}
+.cartx-list{display:flex;flex-direction:column;gap:12px;min-width:0}
+
+.cartx-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+  background:#fff;border:1px solid #e8e8ea;border-radius:12px;padding:14px 18px;position:sticky;top:76px;z-index:5}
+.cartx-clear{border:1px solid #f3c4c1;background:#fff5f4;color:#d32f2f;border-radius:8px;padding:8px 14px;font-weight:600;font-size:13px;cursor:pointer}
+.cartx-clear:hover{background:#ffe9e7}
+
+/* checkbox to, dễ bấm */
+.cartx-check{display:inline-flex;align-items:center;gap:12px;cursor:pointer;font-weight:600;font-size:15px;user-select:none;position:relative}
+.cartx-check input{position:absolute;opacity:0;width:28px;height:28px;margin:0;cursor:pointer}
+.cartx-box{width:26px;height:26px;border-radius:8px;border:2px solid #c9c9cf;background:#fff;flex:none;display:grid;place-items:center;transition:background .15s,border-color .15s}
+.cartx-check input:checked + .cartx-box{background:#e53935;border-color:#e53935}
+.cartx-check input:checked + .cartx-box::after{content:"";width:6px;height:12px;border:solid #fff;border-width:0 2.5px 2.5px 0;transform:rotate(45deg) translate(-1px,-1px)}
+.cartx-check input:focus-visible + .cartx-box{outline:3px solid rgba(229,57,53,.35);outline-offset:2px}
+.cartx-check input:disabled + .cartx-box{background:#eee;border-color:#ddd;cursor:not-allowed}
+
+.cartx-item{display:grid;grid-template-columns:auto 104px minmax(0,1fr) auto;gap:16px;align-items:center;
+  background:#fff;border:2px solid #ececee;border-radius:14px;padding:16px 18px;cursor:pointer;transition:border-color .15s,background .15s}
+.cartx-item:hover{border-color:#d9d9de}
+.cartx-item.is-selected{border-color:#e53935;background:#fffafa}
+.cartx-item.is-disabled{opacity:.6;background:#f7f7f8;cursor:not-allowed}
+.cartx-item.is-disabled img{filter:grayscale(1)}
+
+.cartx-thumb{width:104px;height:104px;border-radius:10px;background:#f3f3f5;object-fit:contain;display:block}
+.cartx-info{min-width:0;display:flex;flex-direction:column;gap:8px}
+.cartx-name{font-size:16px;font-weight:700;line-height:1.3;color:#15151a;margin:0;overflow-wrap:anywhere}
+.cartx-stop{color:#d32f2f;font-size:12px;font-weight:700}
+.cartx-variant{align-self:flex-start;display:inline-flex;align-items:center;gap:8px;border:1px solid #dcdce1;background:#fff;
+  border-radius:8px;padding:6px 10px;font-size:13px;color:#33333a;cursor:pointer}
+.cartx-variant:hover{border-color:#e53935;color:#e53935}
+.cartx-variant svg{width:12px;height:12px}
+.cartx-price{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;font-size:14px;color:#44444c}
+.cartx-price b{font-size:15px;color:#15151a}
+.cartx-price s{color:#9a9aa3;font-size:12px}
+.cartx-off{background:#e53935;color:#fff;font-size:11px;font-weight:700;border-radius:4px;padding:1px 6px}
+
+.cartx-side{display:flex;flex-direction:column;align-items:flex-end;gap:12px}
+.cartx-qty{display:inline-flex;align-items:center;border:1px solid #dcdce1;border-radius:10px;overflow:hidden;background:#fff}
+.cartx-qty button{width:38px;height:38px;border:0;background:#f6f6f8;font-size:18px;cursor:pointer;color:#15151a}
+.cartx-qty button:hover:not(:disabled){background:#ececf0}
+.cartx-qty button:disabled{opacity:.4;cursor:not-allowed}
+.cartx-qty input{width:46px;height:38px;border:0;text-align:center;font-size:15px;font-weight:600;background:#fff;-moz-appearance:textfield}
+.cartx-qty input::-webkit-outer-spin-button,.cartx-qty input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.cartx-line{font-size:18px;font-weight:800;color:#e53935;white-space:nowrap}
+.cartx-del{display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;color:#8a8a93;font-size:13px;cursor:pointer;padding:4px 6px;border-radius:6px}
+.cartx-del:hover{color:#d32f2f;background:#fff0ef}
+.cartx-del svg{width:15px;height:15px}
+
+/* tóm tắt */
+.cartx-summary{background:#fff;border:1px solid #e8e8ea;border-radius:14px;padding:22px;position:sticky;top:76px}
+.cartx-summary h2{margin:0 0 16px;font-size:20px}
+.cartx-row{display:flex;justify-content:space-between;gap:12px;padding:8px 0;font-size:14px;color:#55555d}
+.cartx-row strong{color:#15151a;text-align:right}
+.cartx-row .muted{color:#8a8a93;font-weight:400;font-size:13px}
+.cartx-total{display:flex;justify-content:space-between;align-items:baseline;border-top:1px dashed #dcdce1;margin-top:10px;padding-top:16px}
+.cartx-total span{font-weight:600}
+.cartx-total strong{font-size:26px;color:#e53935}
+.cartx-go{width:100%;margin-top:16px;border:0;border-radius:10px;background:#e53935;color:#fff;font-weight:700;font-size:16px;padding:15px;cursor:pointer}
+.cartx-go:hover:not(:disabled){background:#cf2c28}
+.cartx-go:disabled{background:#d7d7dc;cursor:not-allowed}
+.cartx-note{margin-top:12px;font-size:12px;color:#8a8a93;text-align:center}
+.cartx-mobilebar{display:none}
+
+@media (max-width:960px){
+  .cartx-layout{grid-template-columns:1fr}
+  .cartx-summary{position:static}
+  .cartx-toolbar{top:60px}
+}
+@media (max-width:640px){
+  .cartx-item{grid-template-columns:auto 80px minmax(0,1fr);padding:14px}
+  .cartx-thumb{width:80px;height:80px}
+  .cartx-side{grid-column:1 / -1;flex-direction:row;align-items:center;justify-content:space-between;flex-wrap:wrap}
+  .cartx-summary .cartx-go,.cartx-summary .cartx-note{display:none}
+  .cartx-layout{padding-bottom:84px}
+  .cartx-mobilebar{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:50;background:#fff;border-top:1px solid #e8e8ea;
+    padding:10px 14px calc(10px + env(safe-area-inset-bottom,0px));gap:12px;align-items:center;justify-content:space-between}
+  .cartx-mobilebar div{display:flex;flex-direction:column;font-size:12px;color:#66666e}
+  .cartx-mobilebar div strong{font-size:18px;color:#e53935}
+  .cartx-mobilebar .cartx-go{width:auto;margin:0;padding:12px 22px}
+}
+@media (prefers-reduced-motion:reduce){.cartx-item,.cartx-box{transition:none}}

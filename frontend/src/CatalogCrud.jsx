@@ -11,6 +11,9 @@ export function anhUrl(path) {
     if (!path) return "";
     return /^(https?:|data:)/i.test(path) ? path : `${API_ORIGIN}${path}`;
 }
+const ANH_TRONG = "data:image/svg+xml;utf8," + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" rx="8" fill="#f1f1f4"/><text x="32" y="37" font-size="11" text-anchor="middle" fill="#9a9aa3" font-family="sans-serif">No image</text></svg>'
+);
 const CACHE_TTL = 60 * 1000;
 const PAGE_SIZE = 5;
 
@@ -642,6 +645,7 @@ export default function CatalogCrud({ config }) {
                                                     className="catalog-thumb"
                                                     src={anhUrl(item.hinhAnh)}
                                                     alt={item[nameField]}
+                                                    onError={(e) => { e.currentTarget.onerror = null; e.currentTarget.src = ANH_TRONG; }}
                                                 />
                                             ) : (
                                                 <span className="catalog-thumb empty">—</span>

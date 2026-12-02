@@ -15,7 +15,7 @@ public class DiaChiService {
     private final ShippingService shippingService;
 
     public List<DiaChi> getByKhachHangId(Long khachHangId) {
-        return diaChiRepository.findByKhachHang_Id(khachHangId);
+        return diaChiRepository.findSoDiaChi(khachHangId);
     }
 
     public DiaChi getById(Long id) {
@@ -50,11 +50,26 @@ public class DiaChiService {
     }
 
     public void delete(Long id) {
+        DiaChi dc = diaChiRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Không tìm thấy địa chỉ"));
 
-        if (!diaChiRepository.existsById(id)) {
-            throw new RuntimeException("Không tìm thấy địa chỉ");
+        // Bản sao địa chỉ của đơn hàng phải giữ lại để hóa đơn còn thông tin giao hàng
+        if (diaChiRepository.daGanHoaDon(id)) {
+            throw new IllegalStateException("Địa chỉ này thuộc một đơn hàng nên không thể xóa.");
         }
 
+        Long khId = dc.getKhachHang() != null ? dc.getKhachHang().getId() : null;
+        boolean laMacDinh = Boolean.TRUE.equals(dc.getMacDinh());
         diaChiRepository.deleteById(id);
+
+        // Xóa địa chỉ mặc định -> tự đặt địa chỉ mới nhất còn lại làm mặc định
+        if (laMacDinh && khId != null) {
+            List<DiaChi> conLai = diaChiRepository.findSoDiaChi(khId);
+            if (!conLai.isEmpty()) {
+                DiaChi dau = conLai.get(0);
+                dau.setMacDinh(true);
+                diaChiRepository.save(dau);
+            }
+        }
     }
 }

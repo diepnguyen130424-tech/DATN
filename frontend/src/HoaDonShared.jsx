@@ -566,9 +566,15 @@ export function VoucherApDungHoaDon({ order, formatMoney }) {
     const fmt = formatMoney || ((v) => `${Number(v || 0).toLocaleString("vi-VN")}đ`);
     const voucher = order.voucher;
     const voucherShip = order.voucherFreeship;
-    const loaiGiam = String(voucher?.loaiGiam || "").toUpperCase();
-    const giaTriGiam = Number(voucher?.giaTriGiam || 0);
-    const giamToiDa = voucher?.giamToiDa;
+
+    // Ưu tiên snapshot trên hóa đơn — không lấy giá trị voucher hiện tại
+    const loaiGiam = String(order.voucherLoaiGiam || voucher?.loaiGiam || "").toUpperCase();
+    const giaTriGiam = Number(
+        order.voucherGiaTriGiam != null ? order.voucherGiaTriGiam : (voucher?.giaTriGiam || 0)
+    );
+    const giamToiDa = order.voucherGiamToiDa != null ? order.voucherGiamToiDa : voucher?.giamToiDa;
+    const maVoucherHien = order.voucherMa || voucher?.maVoucher || voucher?.maGiamGia || "Voucher giảm giá";
+    const tenVoucherHien = order.voucherTen || voucher?.tenVoucher || "";
     const labelLoai =
         loaiGiam === "PHAN_TRAM" ? `${giaTriGiam}%` : loaiGiam === "SO_TIEN" ? fmt(giaTriGiam) : loaiGiam || "Không rõ";
 

@@ -861,7 +861,10 @@ export default function EmployeeDashboard({
                             )}
 
                             {activeMenu === "ban-hang" && (
-                                <BanHangTaiQuayContent taiKhoan={taiKhoan} />
+                                <BanHangTaiQuayContent
+                                    taiKhoan={taiKhoan}
+                                    nhanVienId={currentEmployee?.id || null}
+                                />
                             )}
 
                             {activeMenu === "don-online" && (

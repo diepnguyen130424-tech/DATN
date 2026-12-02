@@ -185,6 +185,7 @@ public class HoaDonController {
         );
     }
 
+
     // Tải thông tin thanh toán của nhiều hóa đơn trong một request (tránh N+1 API).
     @GetMapping("/thanh-toan/tat-ca")
     public ResponseEntity<List<ThanhToan>> getThanhToanTheoNhieuHoaDon(

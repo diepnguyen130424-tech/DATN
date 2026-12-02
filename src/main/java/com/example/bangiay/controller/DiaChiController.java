@@ -57,10 +57,16 @@ public class DiaChiController {
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> delete(
+    public ResponseEntity<?> delete(
             @PathVariable Long id) {
 
-        diaChiService.delete(id);
-        return ResponseEntity.noContent().build();
+        try {
+            diaChiService.delete(id);
+            return ResponseEntity.noContent().build();
+        } catch (IllegalStateException ex) {
+            return ResponseEntity.status(409).body(ex.getMessage());
+        } catch (RuntimeException ex) {
+            return ResponseEntity.status(404).body(ex.getMessage());
+        }
     }
 }

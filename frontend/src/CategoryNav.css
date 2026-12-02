@@ -1,0 +1,26 @@
+/* ===== Danh mục kiểu cửa hàng giày (menu + thanh chọn nhanh) ===== */
+.catmega{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px}
+.catmega-card{display:grid;grid-template-columns:72px minmax(0,1fr);gap:12px;align-items:center;text-align:left;
+  background:#fff;border:1px solid #e8e8ea;border-radius:12px;padding:12px;cursor:pointer;color:#15151a}
+.catmega-card:hover{border-color:#e53935;box-shadow:0 6px 18px rgba(0,0,0,.08)}
+.catmega-img{width:72px;height:72px;border-radius:10px;background:#f3f3f5;display:grid;place-items:center;overflow:hidden;color:#9a9aa3;font-size:22px}
+.catmega-img img{width:100%;height:100%;object-fit:cover}
+.catmega-body{display:flex;flex-direction:column;gap:3px;min-width:0}
+.catmega-body strong{font-size:15px}
+.catmega-body small{color:#e53935;font-weight:600;font-size:12px}
+.catmega-body em{font-style:normal;color:#7a7a83;font-size:12px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.catmega-card.all{background:#15151a;color:#fff;border-color:#15151a}
+.catmega-card.all .catmega-img{background:#2a2a31;color:#fff}
+.catmega-card.all small{color:#ffb3b0}
+
+.catbar{display:flex;gap:10px;overflow-x:auto;padding:4px 2px 14px;margin:0 0 6px;scrollbar-width:thin}
+.catbar-item{flex:none;display:flex;align-items:center;gap:10px;border:1.5px solid #e1e1e6;background:#fff;border-radius:999px;
+  padding:6px 16px 6px 6px;cursor:pointer;color:#15151a;font-size:14px}
+.catbar-item:hover{border-color:#e53935}
+.catbar-item.active{border-color:#e53935;background:#fff3f2;color:#e53935}
+.catbar-thumb{width:38px;height:38px;border-radius:50%;background:#f1f1f4;display:grid;place-items:center;overflow:hidden;font-size:16px;color:#8a8a93}
+.catbar-thumb img{width:100%;height:100%;object-fit:cover}
+.catbar-text{display:flex;flex-direction:column;line-height:1.2;text-align:left}
+.catbar-text small{font-size:11px;color:#8a8a93}
+.catbar-item.active .catbar-text small{color:#e53935}
+.filter-count{font-style:normal;color:#9a9aa3;font-size:12px}

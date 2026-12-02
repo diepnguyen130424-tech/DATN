@@ -3,6 +3,9 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import "./App.css";
 import "./Auth.css";
 import "./Cart.css";
+import "./CartV2.css";
+import "./CategoryNav.css";
+import AITryOn from "./ai/AITryOn";
 // Tách code: trang quản trị / nhân viên / đổi trả / đăng nhập... chỉ tải khi người dùng thật sự vào.
 // (Trước đây toàn bộ ~28.000 dòng code nằm trong 1 file JS duy nhất, khách xem hàng cũng phải tải cả phần admin.)
 const AdminDashboard = lazy(() => import("./AdminDashboard"));
@@ -99,6 +102,8 @@ const isHoatDong = (t) => t === "HOAT_DONG" || t === "ACTIVE";
 const ANH_DU_PHONG = "https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=1000&q=90";
 const anhLoi = (e) => { e.currentTarget.onerror = null; e.currentTarget.src = ANH_DU_PHONG; };
 const isVariantHoatDong = (i) => isHoatDong(i?.mauSac?.trangThai) && isHoatDong(i?.kichCo?.trangThai);
+
+const chuanHoaTen = (v) => String(v || "").trim().toLowerCase();
 
 const danhMuc = [
     { ten: "Giày thể thao", moTa: "Năng động, thoải mái", anh: "https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=900&q=85" },
@@ -994,7 +999,7 @@ function AppInner() {
         window.scrollTo({ top: 0, behavior: "smooth" });
     };
 
-    const themVaoGio = async (sp, ct = null, sl = 1) => {
+    const themVaoGio = async (sp, ct = null, sl = 1, opts = {}) => {
         if (!taiKhoan) { setPage("login"); return false; }
         if (String(taiKhoan.vaiTro || "").toUpperCase() !== "KHACH_HANG") { alert("Chỉ KH mới thêm giỏ"); return false; }
         // ⭐ CHẶN THÊM VÀO GIỎ NẾU SẢN PHẨM NGỪNG HOẠT ĐỘNG
@@ -1008,8 +1013,11 @@ function AppInner() {
         if (ton <= 0) { alert("SP đã hết hàng"); return false; }
 
         // Xác nhận trước khi thực hiện thêm sản phẩm vào giỏ hàng.
-        const xacNhanThem = window.confirm("Bạn xác nhận thêm vào giỏ hàng không?");
-        if (!xacNhanThem) return false;
+        // "Mua ngay" đi thẳng tới thanh toán nên không hỏi xác nhận thêm giỏ.
+        if (!opts.skipConfirm) {
+            const xacNhanThem = window.confirm("Bạn xác nhận thêm vào giỏ hàng không?");
+            if (!xacNhanThem) return false;
+        }
 
         let ghId = gioHangId;
         if (!ghId) ghId = await taiGioHang(taiKhoan, sanPhams);
@@ -1018,7 +1026,7 @@ function AppInner() {
         const ex = gioHang.find((i) => i.variantId === vId);
         try {
             if (ex) {
-                const slMoi = ex.soLuong + slThem;
+                const slMoi = opts.replaceQty ? slThem : ex.soLuong + slThem;
                 if (slMoi > ton) { alert(`Chỉ còn ${ton} SP`); return false; }
                 const r = await fetch(`${API}/gio-hang/chi-tiet/${ex.id}`, {
                     method: "PUT", headers: { "Content-Type": "application/json" },
@@ -1026,7 +1034,7 @@ function AppInner() {
                 });
                 if (!r.ok) { const t = await r.text(); throw new Error(t || "Lỗi"); }
                 setGioHang((o) => o.map((i) => i.variantId === vId ? { ...i, soLuong: slMoi } : i));
-                showToast("Đã cập nhật số lượng");
+                if (!opts.skipConfirm) showToast("Đã cập nhật số lượng");
                 return true;
             }
             const slMoi = Math.min(slThem, ton);
@@ -1039,7 +1047,7 @@ function AppInner() {
             try { d = t ? JSON.parse(t) : null; } catch { d = null; }
             if (!r.ok) throw new Error(d?.message || d?.error || t || "Lỗi");
             setGioHang((o) => [...o, { id: d.id, variantId: vId, sanPham: sp, chiTiet: d.sanPhamChiTiet || ct, soLuong: d.soLuong }]);
-            showToast("Đã thêm vào giỏ");
+            if (!opts.skipConfirm) showToast("Đã thêm vào giỏ");
             return true;
         } catch (e) { console.error(e); alert(e.message || "Lỗi"); return false; }
     };
@@ -1202,6 +1210,11 @@ function AppInner() {
     if (page === "login") return <Login setPage={setPage} onLoginSuccess={xuLyDangNhapThanhCong} />;
     if (page === "register") return <Register setPage={setPage} />;
 
+    const demDanhMuc = {};
+    sanPhamsHienThi.forEach((sp) => {
+        const k = chuanHoaTen(sp?.danhMuc?.tenDanhMuc);
+        if (k) demDanhMuc[k] = (demDanhMuc[k] || 0) + 1;
+    });
     const gioHangDuocChon = gioHang.filter((i) => selectedVariantIds.includes(i.variantId));
     const tongTienDuocChon = gioHangDuocChon.reduce((t, i) => {
         const g = i.chiTiet?.giaBan || i.sanPham?.giaBan || 0;
@@ -1211,6 +1224,7 @@ function AppInner() {
     return (
         <div className="fshop">
             <Header page={page} setPage={setPage} search={search} setSearch={setSearch}
+                    demDanhMuc={demDanhMuc} tongSanPham={sanPhamsHienThi.length}
                     tongSoLuong={tongSoLuong} taiKhoan={taiKhoan} dangXuat={dangXuat}
                     thuongHieuList={thuongHieuList} danhMucList={danhMucList}
                     chonThuongHieu={chonThuongHieu} chonDanhMuc={chonDanhMuc}
@@ -1231,6 +1245,7 @@ function AppInner() {
                 <ProductDetail
                     sanPham={selectedProduct}
                     themVaoGio={themVaoGio}
+                    setSelectedVariantIds={setSelectedVariantIds}
                     setPage={setPage}
                     khuyenMaiActive={khuyenMaiActive}
                 />
@@ -1352,7 +1367,7 @@ function ThongBaoVoucher({ list = [], onRead, onClear }) {
 
 function Header({ page, setPage, search, setSearch, tongSoLuong, taiKhoan, dangXuat,
                     thuongHieuList = [], danhMucList = [], chonThuongHieu, chonDanhMuc,
-                    yeuThichCount = 0, moTrangYeuThich,
+                    yeuThichCount = 0, moTrangYeuThich, demDanhMuc = {}, tongSanPham = 0,
                     thongBaoVoucher = [], docThongBao = () => {}, xoaThongBao = () => {} }) {
     const [menuMo, setMenuMo] = useState(null);
     const [menuTaiKhoan, setMenuTaiKhoan] = useState(false);
@@ -1566,11 +1581,19 @@ function Header({ page, setPage, search, setSearch, tongSoLuong, taiKhoan, dangX
                         {menuMo === "danhmuc" && (danhMucList.length === 0 ? (
                             <p className="mega-empty">Chưa có danh mục nào.</p>
                         ) : (
-                            <div className="mega-grid mega-category-grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: "20px" }}>
+                            <div className="catmega">
+                                <button type="button" className="catmega-card all" onClick={() => { setMenuMo(null); chonDanhMuc("Tất cả"); }}>
+                                    <span className="catmega-img">▦</span>
+                                    <span className="catmega-body"><strong>Tất cả giày</strong><small>{tongSanPham} sản phẩm</small></span>
+                                </button>
                                 {danhMucList.map((dm) => (
-                                    <button type="button" key={dm.id} className="mega-category" onClick={() => { setMenuMo(null); chonDanhMuc(dm.tenDanhMuc); }}>
-                                        <span className="mega-category-img">{dm.hinhAnh ? <img src={anhUrl(dm.hinhAnh)} alt={dm.tenDanhMuc} style={{ width: "100%", objectFit: "contain" }} /> : <span>▤</span>}</span>
-                                        <span className="mega-category-name">{dm.tenDanhMuc}</span>
+                                    <button type="button" key={dm.id} className="catmega-card" onClick={() => { setMenuMo(null); chonDanhMuc(dm.tenDanhMuc); }}>
+                                        <span className="catmega-img">{dm.hinhAnh ? <img src={anhUrl(dm.hinhAnh)} alt="" onError={(e) => { e.currentTarget.style.display = "none"; }} /> : "▤"}</span>
+                                        <span className="catmega-body">
+                                            <strong>{dm.tenDanhMuc}</strong>
+                                            <small>{demDanhMuc[chuanHoaTen(dm.tenDanhMuc)] || 0} sản phẩm</small>
+                                            {dm.moTa && <em>{dm.moTa}</em>}
+                                        </span>
                                     </button>
                                 ))}
                             </div>
@@ -1813,6 +1836,7 @@ function ProductList({ sanPhams, loading, search, setSearch, xemSanPham, themVao
     const [selectedSize, setSelectedSize] = useState("");
 
     const normalizeText = (value) => String(value || "").trim().toLowerCase();
+    const demTheoDm = (dm) => sanPhams.filter((sp) => normalizeText(sp?.danhMuc?.tenDanhMuc) === normalizeText(dm.tenDanhMuc)).length;
     const chiTietsHoatDong = sanPhams.flatMap((sp) => Array.isArray(sp?.chiTiets) ? sp.chiTiets.filter(isVariantHoatDong) : []);
     const colors = [...new Set(chiTietsHoatDong.map((item) => item?.mauSac?.tenMau).filter(Boolean))];
     const sizes = [...new Set(chiTietsHoatDong.map((item) => item?.kichCo?.tenKichCo).filter(Boolean))].sort((a, b) => {
@@ -1905,6 +1929,20 @@ function ProductList({ sanPhams, loading, search, setSearch, xemSanPham, themVao
                     </div>
                     <strong className="product-list-count">{products.length} sản phẩm</strong>
                 </div>
+                {danhMucList.length > 0 && (
+                    <nav className="catbar" aria-label="Danh mục sản phẩm">
+                        <button type="button" className={`catbar-item ${danhMucLoc === "Tất cả" ? "active" : ""}`} onClick={() => setDanhMucLoc("Tất cả")}>
+                            <span className="catbar-thumb">▦</span>
+                            <span className="catbar-text"><strong>Tất cả</strong><small>{sanPhams.length} sản phẩm</small></span>
+                        </button>
+                        {danhMucList.map((dm) => (
+                            <button type="button" key={dm.id} className={`catbar-item ${danhMucLoc === dm.tenDanhMuc ? "active" : ""}`} onClick={() => setDanhMucLoc(dm.tenDanhMuc)}>
+                                <span className="catbar-thumb">{dm.hinhAnh ? <img src={anhUrl(dm.hinhAnh)} alt="" onError={(e) => { e.currentTarget.style.display = "none"; }} /> : "▤"}</span>
+                                <span className="catbar-text"><strong>{dm.tenDanhMuc}</strong><small>{demTheoDm(dm)} sản phẩm</small></span>
+                            </button>
+                        ))}
+                    </nav>
+                )}
                 <div className="product-layout">
                     <aside className="filter-sidebar">
                         <div className="filter-header">
@@ -1940,7 +1978,7 @@ function ProductList({ sanPhams, loading, search, setSearch, xemSanPham, themVao
                                 {danhMucList.map((dm) => (
                                     <label key={dm.id}>
                                         <input type="radio" checked={danhMucLoc === dm.tenDanhMuc} onChange={() => setDanhMucLoc(dm.tenDanhMuc)} />
-                                        <span>{dm.tenDanhMuc}</span>
+                                        <span>{dm.tenDanhMuc} <em className="filter-count">({demTheoDm(dm)})</em></span>
                                     </label>
                                 ))}
                             </div>
@@ -2031,7 +2069,7 @@ function ProductList({ sanPhams, loading, search, setSearch, xemSanPham, themVao
     );
 }
 
-function ProductDetail({ sanPham, themVaoGio, setPage, khuyenMaiActive = null }) {
+function ProductDetail({ sanPham, themVaoGio, setPage, khuyenMaiActive = null, setSelectedVariantIds = () => {} }) {
     const chiTiets = sanPham.chiTiets || [];
     const chiTietsHoatDong = chiTiets.filter(isVariantHoatDong);
     const firstVariant = chiTietsHoatDong[0] || null;
@@ -2043,6 +2081,7 @@ function ProductDetail({ sanPham, themVaoGio, setPage, khuyenMaiActive = null })
     const [qtyError, setQtyError] = useState("");
     const [showAIDoSize, setShowAIDoSize] = useState(false);
     const [showSizeGuide, setShowSizeGuide] = useState(false);
+    const [showAITryOn, setShowAITryOn] = useState(false);
     const [anh, setAnh] = useState(layAnhTheoMau(sanPham, firstVariant?.mauSac?.tenMau || ""));
 
     // Lấy danh sách size và màu duy nhất
@@ -2173,9 +2212,13 @@ function ProductDetail({ sanPham, themVaoGio, setPage, khuyenMaiActive = null })
             return;
         }
 
-        const daThem = await themVaoGio(sanPham, selectedVariant, sl);
+        const daThem = await themVaoGio(sanPham, selectedVariant, sl,
+            isBuyNow ? { skipConfirm: true, replaceQty: true } : {});
         if (daThem && isBuyNow) {
-            setPage("cart");
+            // Mua ngay: chỉ chọn đúng sản phẩm này rồi vào thẳng trang thanh toán
+            setSelectedVariantIds([selectedVariant.id]);
+            setPage("checkout");
+            window.scrollTo({ top: 0, behavior: "smooth" });
         }
     };
 
@@ -2351,6 +2394,24 @@ function ProductDetail({ sanPham, themVaoGio, setPage, khuyenMaiActive = null })
                                         onClick={() => handleAddToCart(false)}>
                                     {isSoldOut ? (isNgungHoatDong ? "Ngừng bán" : "Hết hàng") : "🛒 Thêm vào giỏ"}
                                 </button>
+                                <button
+                                    type="button"
+                                    className="detail-tryon"
+                                    onClick={() => setShowAITryOn(true)}
+                                    style={{
+                                        marginTop: 10,
+                                        width: "100%",
+                                        padding: "12px 16px",
+                                        borderRadius: 10,
+                                        border: "1px solid #ed1c24",
+                                        background: "#fff5f5",
+                                        color: "#ed1c24",
+                                        fontWeight: 700,
+                                        cursor: "pointer",
+                                    }}
+                                >
+                                    ✨ Thử giày bằng AI
+                                </button>
                                 <button type="button" className="detail-buy"
                                         disabled={isSoldOut}
                                         style={isSoldOut ? { background: "#ccc", cursor: "not-allowed", color: "#666", border: "1px solid #ccc" } : {}}
@@ -2390,6 +2451,14 @@ function ProductDetail({ sanPham, themVaoGio, setPage, khuyenMaiActive = null })
                     />
                 </Suspense>
             )}
+            {showAITryOn && (
+                <AITryOn
+                    productId={sanPham.id}
+                    productName={sanPham.tenSanPham}
+                    productImage={anh || sanPham.hinhAnh}
+                    onClose={() => setShowAITryOn(false)}
+                />
+            )}
             {showSizeGuide && <SizeGuideModal onClose={() => setShowSizeGuide(false)} />}
         </>
     );
@@ -2425,9 +2494,12 @@ function Cart({ gioHang, tangSoLuong, giamSoLuong, xoaKhoiGio, setPage, taiKhoan
         }
         setSelectedVariantIds((p) => p.includes(vId) ? p.filter((id) => id !== vId) : [...p, vId]);
     };
+    const xoaDaChon = async () => {
+        if (selectedItems.length === 0) return;
+        if (!window.confirm(`Xóa ${selectedItems.length} sản phẩm đã chọn khỏi giỏ hàng?`)) return;
+        for (const it of selectedItems) await xoaKhoiGio(it.variantId);
+    };
     const handleCheckout = () => {
-        const xacNhan = window.confirm("Bạn có chắc chắn đặt hàng không?");
-        if (!xacNhan) return;
         if (selectedVariantIds.length === 0) { alert("Vui lòng chọn ít nhất 1 sản phẩm để đặt hàng"); return; }
         if (!taiKhoan) { setPage("login"); return; }
         // Kiểm tra lại lần cuối xem có sản phẩm nào bị ngừng hoạt động không
@@ -2522,108 +2594,101 @@ function Cart({ gioHang, tangSoLuong, giamSoLuong, xoaKhoiGio, setPage, taiKhoan
                         <button onClick={() => setPage("products")}>Tiếp tục mua hàng →</button>
                     </div>
                 ) : (
-                    <div className="cart-layout">
-                        <div className="cart-items">
-                            <div className="cart-table-head">
-                                <span className="cart-select-all">
-                                    <input type="checkbox" className="cart-checkbox" checked={allSelected} onChange={toggleSelectAll} />
-                                    Chọn tất cả
-                                </span>
-                                <span>Đơn giá</span><span>Số lượng</span><span>Thành tiền</span>
+                    <div className="cartx-layout">
+                        <section className="cartx-list" aria-label="Sản phẩm trong giỏ hàng">
+                            <div className="cartx-toolbar">
+                                <label className="cartx-check">
+                                    <input type="checkbox" checked={allSelected} onChange={toggleSelectAll} />
+                                    <span className="cartx-box" aria-hidden="true"></span>
+                                    <span>Chọn tất cả ({gioHang.length})</span>
+                                </label>
+                                {selectedItems.length > 0 && (
+                                    <button type="button" className="cartx-clear" onClick={xoaDaChon}>
+                                        Xóa {selectedItems.length} sản phẩm đã chọn
+                                    </button>
+                                )}
                             </div>
+
                             {gioHang.map((item) => {
                                 const { giaGoc, gia, km } = tinhGiaItem(item, khuyenMaiActive);
                                 const isChecked = selectedVariantIds.includes(item.variantId);
                                 const draft = quantityDraft[item.variantId];
                                 const isNgungHoatDong = !isHoatDong(item.sanPham?.trangThai);
+                                const tenSize = item.chiTiet?.kichCo?.tenKichCo;
+                                const tenMau = item.chiTiet?.mauSac?.tenMau;
 
                                 return (
-                                    <div className={`cart-item-row ${isChecked ? "" : "unselected"} ${isNgungHoatDong ? "item-disabled" : ""}`} key={item.variantId}
-                                         style={{ opacity: isNgungHoatDong ? 0.6 : 1, background: isNgungHoatDong ? "#fff5f5" : "transparent" }}>
-                                        <div className="cart-product" onClick={() => openEdit(item)}
-                                             title={isNgungHoatDong ? "Sản phẩm đã ngừng kinh doanh" : "Bấm để đổi màu / size"} role="button" tabIndex={0}
-                                             onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openEdit(item); } }}>
-                                            <input type="checkbox" className="cart-checkbox" checked={isChecked}
-                                                   disabled={isNgungHoatDong}
-                                                   onChange={() => toggleSelect(item.variantId)}
-                                                   onClick={(e) => e.stopPropagation()} />
-                                            <img src={layAnhTheoMau(item.sanPham, item.chiTiet?.mauSac?.tenMau)}
-                                                 alt={item.sanPham.tenSanPham} onError={anhLoi} className="cart-product-image" style={{ filter: isNgungHoatDong ? "grayscale(100%)" : "none" }} />
-                                            <div className="cart-product-info">
-                                                <strong className="cart-product-name">{item.sanPham.tenSanPham}</strong>
-                                                {isNgungHoatDong && <span style={{ color: "#e53935", fontSize: 11, fontWeight: "bold", marginTop: 4, display: "block" }}>(Ngừng kinh doanh)</span>}
-                                                {item.chiTiet?.kichCo && <small>Size: {item.chiTiet.kichCo.tenKichCo}</small>}
-                                                {item.chiTiet?.mauSac && <small>Màu: {item.chiTiet.mauSac.tenMau}</small>}
+                                    <article key={item.variantId}
+                                             className={`cartx-item ${isChecked ? "is-selected" : ""} ${isNgungHoatDong ? "is-disabled" : ""}`}
+                                             onClick={(e) => { if (!e.target.closest("button, input, label, a")) toggleSelect(item.variantId); }}>
+                                        <label className="cartx-check" aria-label={`Chọn ${item.sanPham.tenSanPham}`}>
+                                            <input type="checkbox" checked={isChecked} disabled={isNgungHoatDong}
+                                                   onChange={() => toggleSelect(item.variantId)} />
+                                            <span className="cartx-box" aria-hidden="true"></span>
+                                        </label>
 
+                                        <img className="cartx-thumb" src={layAnhTheoMau(item.sanPham, tenMau)}
+                                             alt={item.sanPham.tenSanPham} onError={anhLoi} />
+
+                                        <div className="cartx-info">
+                                            <h3 className="cartx-name">{item.sanPham.tenSanPham}</h3>
+                                            {isNgungHoatDong && <span className="cartx-stop">Ngừng kinh doanh</span>}
+                                            {(tenSize || tenMau) && (
+                                                <button type="button" className="cartx-variant" onClick={() => openEdit(item)}
+                                                        title="Đổi màu / size">
+                                                    {[tenSize && `Size ${tenSize}`, tenMau].filter(Boolean).join(" · ")}
+                                                    <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2 4l4 4 4-4" /></svg>
+                                                </button>
+                                            )}
+                                            <div className="cartx-price">
+                                                <b>{formatGia(gia)}</b>
+                                                {km && <s>{formatGia(giaGoc)}</s>}
+                                                {km && (
+                                                    <span className="cartx-off">
+                                                        -{String(km.loaiGiam).toUpperCase() === "PHAN_TRAM" ? `${km.giaTriGiam}%` : formatGia(km.giaTriGiam)}
+                                                    </span>
+                                                )}
                                             </div>
                                         </div>
 
-                                        <div className="cart-price">
-                                            {km ? (
-                                                <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                                                    <strong style={{ color: "#e53935" }}>{formatGia(gia)}</strong>
-                                                    <span style={{ textDecoration: "line-through", color: "#999", fontSize: 11 }}>
-                                                        {formatGia(giaGoc)}
-                                                    </span>
-                                                    <span style={{
-                                                        background: "#e53935", color: "#fff", fontSize: 10,
-                                                        padding: "1px 5px", borderRadius: 3, alignSelf: "flex-start",
-                                                        fontWeight: 600,
-                                                    }}>
-                                                        -{String(km.loaiGiam).toUpperCase() === "PHAN_TRAM"
-                                                        ? `${km.giaTriGiam}%`
-                                                        : formatGia(km.giaTriGiam)}
-                                                    </span>
-                                                </div>
-                                            ) : (
-                                                formatGia(giaGoc)
-                                            )}
-                                        </div>
-
-                                        <div className="cart-quantity">
-                                            <button type="button" onClick={() => giamSoLuong(item.variantId)} disabled={isNgungHoatDong}>−</button>
-                                            <input type="number" min="1" className="cart-quantity-input"
-                                                   disabled={isNgungHoatDong}
-                                                   value={draft !== undefined ? draft : item.soLuong}
-                                                   onChange={(e) => setQtyDraft(item.variantId, e.target.value)}
-                                                   onBlur={() => commitQty(item)}
-                                                   onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } }} />
-                                            <button type="button" onClick={() => tangSoLuong(item.variantId)} disabled={isNgungHoatDong}>+</button>
-                                        </div>
-
-                                        <div className="cart-total-actions">
-                                            <strong className="cart-total">
-                                                {formatGia(gia * item.soLuong)}
-                                            </strong>
-
-                                            <button
-                                                type="button"
-                                                className="cart-remove-inline"
-                                                onClick={(e) => {
-                                                    e.stopPropagation();
-                                                    xoaKhoiGio(item.variantId);
-                                                }}
-                                                title="Xóa sản phẩm khỏi giỏ hàng"
-                                            >
-                                                🗑 Xóa
+                                        <div className="cartx-side">
+                                            <div className="cartx-qty">
+                                                <button type="button" aria-label="Giảm số lượng" onClick={() => giamSoLuong(item.variantId)} disabled={isNgungHoatDong}>−</button>
+                                                <input type="number" min="1" aria-label="Số lượng" disabled={isNgungHoatDong}
+                                                       value={draft !== undefined ? draft : item.soLuong}
+                                                       onChange={(e) => setQtyDraft(item.variantId, e.target.value)}
+                                                       onBlur={() => commitQty(item)}
+                                                       onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } }} />
+                                                <button type="button" aria-label="Tăng số lượng" onClick={() => tangSoLuong(item.variantId)} disabled={isNgungHoatDong}>+</button>
+                                            </div>
+                                            <strong className="cartx-line">{formatGia(gia * item.soLuong)}</strong>
+                                            <button type="button" className="cartx-del" onClick={() => xoaKhoiGio(item.variantId)}>
+                                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></svg>
+                                                Xóa
                                             </button>
                                         </div>
-                                    </div>
+                                    </article>
                                 );
                             })}
                             <button className="continue-shopping" onClick={() => setPage("products")}>← Tiếp tục mua hàng</button>
-                        </div>
-                        <aside className="cart-summary">
+                        </section>
+
+                        <aside className="cartx-summary">
                             <h2>Tóm tắt đơn hàng</h2>
-                            <div className="summary-line"><span>Sản phẩm đã chọn</span><strong>{selectedItems.length}/{gioHang.length}</strong></div>
-                            <div className="summary-line"><span>Tạm tính</span><strong>{formatGia(tongTienSelected)}</strong></div>
-                            <div className="summary-divider"></div>
-                            <div className="summary-total"><span>Tổng thanh toán</span><strong>{formatGia(tongThanhToan)}</strong></div>
-                            <button className="checkout-button" onClick={handleCheckout} disabled={selectedVariantIds.length === 0}>
-                                Tiến hành đặt hàng →
+                            <div className="cartx-row"><span>Đã chọn</span><strong>{selectedItems.length}/{gioHang.length} sản phẩm</strong></div>
+                            <div className="cartx-row"><span>Tạm tính</span><strong>{formatGia(tongTienSelected)}</strong></div>
+                            <div className="cartx-row"><span>Phí vận chuyển</span><span className="muted">Tính ở bước thanh toán</span></div>
+                            <div className="cartx-total"><span>Tổng thanh toán</span><strong>{formatGia(tongThanhToan)}</strong></div>
+                            <button type="button" className="cartx-go" onClick={handleCheckout} disabled={selectedVariantIds.length === 0}>
+                                {selectedVariantIds.length === 0 ? "Chọn sản phẩm để đặt hàng" : "Tiến hành đặt hàng"}
                             </button>
-                            <div className="payment-note">🔒 Thanh toán an toàn và bảo mật</div>
+                            <div className="cartx-note">Thanh toán an toàn và bảo mật</div>
                         </aside>
+
+                        <div className="cartx-mobilebar">
+                            <div><span>{selectedItems.length} sản phẩm</span><strong>{formatGia(tongThanhToan)}</strong></div>
+                            <button type="button" className="cartx-go" onClick={handleCheckout} disabled={selectedVariantIds.length === 0}>Đặt hàng</button>
+                        </div>
                     </div>
                 )}
             </div>
@@ -3045,6 +3110,23 @@ function Checkout({ gioHang, gioHangId, setPage, setGioHang, setSelectedVariantI
         setPhiShipMoi(Number(address.phiShip ?? PHI_SHIP_MAC_DINH));
         setSaveAddress(false);
         setAddressModalOpen(false);
+    };
+
+    const xoaDiaChi = async (a) => {
+        if (!window.confirm(`Xóa địa chỉ của ${a.tenNguoiNhan}?`)) return;
+        try {
+            const r = await fetch(`${API}/dia-chi/${a.id}`, { method: "DELETE" });
+            if (!r.ok) { const t = await r.text(); throw new Error(t || "Không xóa được địa chỉ"); }
+            setAddresses((prev) => {
+                const conLai = prev.filter((x) => x.id !== a.id);
+                // Server tự đặt địa chỉ mới nhất còn lại làm mặc định khi xóa địa chỉ mặc định
+                if (a.macDinh && conLai.length && !conLai.some((x) => x.macDinh)) {
+                    return conLai.map((x, i) => (i === 0 ? { ...x, macDinh: true } : x));
+                }
+                return conLai;
+            });
+            if (String(a.id) === String(selectedAddressId)) { setSelectedAddressId(""); setDiaChi(""); }
+        } catch (e) { alert(e.message || "Không xóa được địa chỉ"); }
     };
 
     const moThemDiaChi = () => {
@@ -4324,7 +4406,7 @@ ${invoiceHtml.outerHTML}
                         {addresses.map((a) => <div key={a.id} style={{ display: "flex", gap: 12, alignItems: "flex-start", padding: 14, border: `1px solid ${String(a.id) === String(selectedAddressId) ? "#e65336" : "#e5e5e5"}`, borderRadius: 10, background: String(a.id) === String(selectedAddressId) ? "#fffaf8" : "#fff" }}>
                             <input type="radio" name="selectedAddress" checked={String(a.id) === String(selectedAddressId)} onChange={() => chonDiaChiVaDong(a)} style={{ marginTop: 5, accentColor: "#e65336" }} />
                             <div style={{ flex: 1, minWidth: 0 }}><div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", fontWeight: 700 }}><span>{a.tenNguoiNhan}</span><span style={{ color: "#777", fontWeight: 400 }}>{a.soDienThoai}</span>{a.macDinh && <span style={{ color: "#e65336", border: "1px solid #e65336", padding: "1px 5px", borderRadius: 3, fontSize: 11 }}>Mặc định</span>}</div><div style={{ marginTop: 6, color: "#555", lineHeight: 1.5, overflowWrap: "anywhere" }}>{a.diaChi}</div><div style={{ color: "#777", fontSize: 12, marginTop: 5 }}>Phí ship tính theo số lượng sản phẩm khi đặt hàng</div></div>
-                            <button type="button" onClick={() => chonDiaChiVaDong(a)} style={{ border: "1px solid #e65336", color: "#e65336", background: "#fff", borderRadius: 6, padding: "7px 12px", whiteSpace: "nowrap" }}>Chọn</button>
+                            <div style={{ display: "grid", gap: 6 }}><button type="button" onClick={() => chonDiaChiVaDong(a)} style={{ border: "1px solid #e65336", color: "#e65336", background: "#fff", borderRadius: 6, padding: "7px 12px", whiteSpace: "nowrap" }}>Chọn</button><button type="button" onClick={() => xoaDiaChi(a)} style={{ border: "1px solid #ddd", color: "#c62828", background: "#fff", borderRadius: 6, padding: "7px 12px", whiteSpace: "nowrap" }}>Xóa</button></div>
                         </div>)}
                     </div><footer style={{ padding: 16, borderTop: "1px solid #eee", display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}><button type="button" onClick={moThemDiaChi} style={{ padding: "11px 16px", border: "1px solid #e65336", borderRadius: 7, color: "#e65336", background: "#fff", fontWeight: 700 }}>＋ Thêm địa chỉ mới</button><button type="button" onClick={() => setAddressModalOpen(false)} style={{ padding: "11px 20px", border: 0, borderRadius: 7, color: "#fff", background: "#e65336", fontWeight: 700 }}>Xong</button></footer></> : <div style={{ padding: 20, display: "grid", gap: 14 }}>
                         <h3 style={{ margin: 0 }}>Thêm địa chỉ mới</h3>

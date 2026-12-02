@@ -58,6 +58,26 @@ public class HoaDon {
     @Column(name = "tien_giam", precision = 15, scale = 2)
     private BigDecimal tienGiam;
 
+
+    /**
+     * Snapshot voucher tại thời điểm áp dụng hóa đơn.
+     * Giữ nguyên mức giảm (loại / giá trị / giảm tối đa) dù voucher gốc bị sửa sau này.
+     */
+    @Column(name = "voucher_loai_giam", length = 30)
+    private String voucherLoaiGiam;
+
+    @Column(name = "voucher_gia_tri_giam", precision = 15, scale = 2)
+    private BigDecimal voucherGiaTriGiam;
+
+    @Column(name = "voucher_giam_toi_da", precision = 15, scale = 2)
+    private BigDecimal voucherGiamToiDa;
+
+    @Column(name = "voucher_ma", length = 50)
+    private String voucherMa;
+
+    @Column(name = "voucher_ten", length = 200)
+    private String voucherTen;
+
     @Column(name = "phi_van_chuyen", precision = 15, scale = 2)
     private BigDecimal phiVanChuyen;
 
