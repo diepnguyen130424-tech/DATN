@@ -42,7 +42,6 @@ const MENU = [
     // {id: "don-online", icon: "▤", label: "Đơn online"},
     {id: "hoa-don", icon: "▧", label: "Hóa đơn"},
     {id: "tra-hang", icon: "↩", label: "Đổi trả hàng"},
-    {id: "thanh-toan", icon: "▤", label: "Thanh toán"},
     {id: "khach-hang", icon: "◎", label: "Khách hàng"},
     {id: "phan-hoi", icon: "✉", label: "Phản hồi khách hàng"},
     // {id: "nhan-vien", icon: "♙", label: "Quản lý nhân viên"},

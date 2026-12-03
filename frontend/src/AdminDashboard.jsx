@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import "./AdminDashboard.css";
 import AdminProducts from "./AdminProducts";
 import AdminKho from "./AdminKho";
@@ -172,7 +172,6 @@ const menuItems = [
     { id: "khuyen-mai", icon: "✦", label: "Khuyến mãi" },
     { id: "hoa-don", icon: "▧", label: "Hóa đơn" },
     { id: "doi-tra", icon: "↩", label: "Đổi trả hàng" },
-    { id: "thanh-toan", icon: "▤", label: "Thanh toán" },
     { id: "khach-hang", icon: "◎", label: "Khách hàng" },
     { id: "nhan-vien", icon: "♙", label: "Nhân viên" },
 ];
@@ -3867,6 +3866,9 @@ export function BanHangTaiQuayContent({ taiKhoan = null, nhanVienId = null } = {
     const [activeBillId, setActiveBillId] = useState("HD-1");
     const [billCounter, setBillCounter] = useState(1);
 
+    // Chặn các thao tác giữ/trả kho chạy đồng thời trên cùng một biến thể.
+    const stockOperationLocks = useRef(new Set());
+
     // Cập nhật tồn kho sản phẩm trên giao diện
     const capNhatTonKhoSanPham = (variantId, delta) => {
         setProducts(old => old.map(product => {
@@ -4090,6 +4092,11 @@ export function BanHangTaiQuayContent({ taiKhoan = null, nhanVienId = null } = {
             return;
         }
 
+        const lockKey = String(currentVariant.id);
+        // Nếu lần nhấn trước vẫn đang xử lý thì không gửi thêm request trùng.
+        if (stockOperationLocks.current.has(lockKey)) return;
+        stockOperationLocks.current.add(lockKey);
+
         try {
             // 1. Gọi API trừ kho Database
             const res = await fetch(`${API}/hoa-don/giu-hang?sanPhamChiTietId=${currentVariant.id}&soLuong=1`, {
@@ -4150,23 +4157,31 @@ export function BanHangTaiQuayContent({ taiKhoan = null, nhanVienId = null } = {
             setSelectedProduct(null);
         } catch (err) {
             setError(err.message || "Không thể giữ hàng");
+        } finally {
+            stockOperationLocks.current.delete(lockKey);
         }
     };
 
     const changeQuantity = async (variantId, delta) => {
+        const lockKey = String(variantId);
+        // Không cho phép hai request tăng/giảm cùng một size-màu chạy chồng nhau.
+        if (stockOperationLocks.current.has(lockKey)) return;
+        stockOperationLocks.current.add(lockKey);
+
         const item = cart.find((i) => String(i.variant.id) === String(variantId));
-        if (!item) return;
+        if (!item) { stockOperationLocks.current.delete(lockKey); return; }
 
         const currentVariant = variants.find(v => String(v.id) === String(variantId));
-        if (!currentVariant) return;
+        if (!currentVariant) { stockOperationLocks.current.delete(lockKey); return; }
 
         const newQty = item.quantity + delta;
-        if (newQty < 1) return;
+        if (newQty < 1) { stockOperationLocks.current.delete(lockKey); return; }
 
         // Khi tăng số lượng, chỉ so sánh phần tăng thêm với tồn kho còn lại,
         // không so sánh tổng số lượng trong giỏ với tồn kho còn lại.
         if (delta > Number(currentVariant.soLuongTon || 0)) {
             setError(`Chỉ còn ${currentVariant.soLuongTon} sản phẩm có thể thêm.`);
+            stockOperationLocks.current.delete(lockKey);
             return;
         }
 
@@ -4208,6 +4223,8 @@ export function BanHangTaiQuayContent({ taiKhoan = null, nhanVienId = null } = {
             setError("");
         } catch (err) {
             setError(err.message || "Lỗi cập nhật kho");
+        } finally {
+            stockOperationLocks.current.delete(lockKey);
         }
     };
 

@@ -402,3 +402,71 @@
         display: none;
     }
 }
+
+
+/* ===== FShop red & black premium theme ===== */
+.auth-register-screen {
+    --reg-ink: #f5f5f5;
+    --reg-muted: #b8b8c2;
+    --reg-accent: #c51e3b;
+    --reg-accent-dark: #861126;
+    background:
+            radial-gradient(circle at 14% 18%, rgba(185,28,50,.22), transparent 30%),
+            radial-gradient(circle at 88% 82%, rgba(127,16,34,.18), transparent 32%),
+            linear-gradient(135deg, #080808 0%, #151515 55%, #240b10 100%);
+}
+.auth-register-screen .auth-logo-mark span {
+    background: linear-gradient(145deg, #e11d3f, #780d20);
+    box-shadow: 0 14px 32px rgba(185,28,50,.30);
+}
+.auth-register-screen .auth-tagline { color: #f08a9a; }
+.auth-register-screen .auth-card-register {
+    background: linear-gradient(145deg, #191919, #111111);
+    border: 1px solid rgba(220,38,60,.28);
+    box-shadow: 0 28px 90px rgba(0,0,0,.55), 0 0 35px rgba(127,16,34,.10);
+}
+.auth-register-screen .auth-card-heading h1,
+.auth-register-screen .auth-card-heading .auth-welcome { color: #f7f7f8; }
+.auth-register-screen .auth-card-heading p:not(.auth-welcome),
+.auth-register-screen .auth-switch,
+.auth-register-screen .auth-back { color: #a9a9b2; }
+.auth-register-screen .auth-field label { color: #e2e2e7; }
+.auth-register-screen .auth-input-box {
+    background: #242424;
+    border-color: #3b3033;
+}
+.auth-register-screen .auth-input-box:focus-within {
+    background: #292326;
+    border-color: #c51e3b;
+    box-shadow: 0 0 0 4px rgba(197,30,59,.15);
+}
+.auth-register-screen .auth-input-box input,
+.auth-register-screen .auth-input-box select { color: #f5f5f5; }
+.auth-register-screen .auth-input-box input::placeholder { color: #85858e; }
+.auth-register-screen .auth-input-icon,
+.auth-register-screen .auth-eye { color: #c5c5cc; }
+.auth-register-screen .auth-eye:hover { background: #383034; }
+.auth-register-screen .auth-terms { color: #c7c7ce !important; }
+.auth-register-screen .auth-terms input {
+    background: #242424;
+    border-color: #62565a;
+}
+.auth-register-screen .auth-terms input:checked {
+    border-color: #c51e3b;
+    background: #c51e3b;
+}
+.auth-register-screen .auth-terms u { color: #ededf0; }
+.auth-register-screen .auth-primary {
+    background: linear-gradient(100deg, #c51e3b, #861126);
+    box-shadow: 0 12px 26px rgba(153,17,43,.28);
+}
+.auth-register-screen .auth-primary:hover:not(:disabled) {
+    background: linear-gradient(100deg, #df2949, #a41630);
+    box-shadow: 0 16px 30px rgba(153,17,43,.38);
+}
+.auth-register-screen .auth-switch button,
+.auth-register-screen .auth-back:hover { color: #f05a72; }
+.auth-register-screen .auth-benefits strong {
+    color: #ff9aaa;
+    background: rgba(197,30,59,.20);
+}

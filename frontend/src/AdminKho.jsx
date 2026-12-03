@@ -184,8 +184,9 @@ export default function AdminKho() {
     const submitPhieu = async (e) => {
         e.preventDefault();
 
-        if (!phieuForm.khoId) {
-            alert("Vui lòng chọn kho");
+        const khoIdMacDinh = phieuForm.khoId || khos[0]?.id;
+        if (!khoIdMacDinh) {
+            alert("Chưa có kho mặc định để ghi nhận phiếu");
             return;
         }
 
@@ -212,7 +213,7 @@ export default function AdminKho() {
                 body: JSON.stringify({
                     maPhieu: "",
                     loaiPhieu: phieuForm.loaiPhieu,
-                    khoId: Number(phieuForm.khoId),
+                    khoId: Number(khoIdMacDinh),
                     nhaCungCapId: phieuForm.nhaCungCapId
                         ? Number(phieuForm.nhaCungCapId)
                         : null,
@@ -293,7 +294,7 @@ export default function AdminKho() {
                         + Nhà cung cấp
                     </button>
                     <button className="kho-btn kho-btn-primary" onClick={() => openPhieu("NHAP")}>
-                        + Nhập kho
+                        + Nhập hàng
                     </button>
                 </div>
             </div>
@@ -349,7 +350,7 @@ export default function AdminKho() {
                                 <h2>Sản phẩm cần nhập thêm</h2>
                                 <p>Các SKU đang ở mức tồn tối thiểu.</p>
                             </div>
-                            <button onClick={() => setTab("ton")}>Xem tồn kho →</button>
+                            <button onClick={() => setTab("ton")}>Xem tồn hàng →</button>
                         </div>
 
                         <div className="kho-table-wrap">
@@ -634,13 +635,6 @@ export default function AdminKho() {
                                         <option value="NHAP">Nhập hàng</option>
                                         <option value="XUAT">Xuất hàng</option>
                                         <option value="DIEU_CHINH">Điều chỉnh</option>
-                                    </select>
-                                </label>
-                                <label>
-                                    Kho
-                                    <select value={phieuForm.khoId} onChange={(e) => setPhieuForm({ ...phieuForm, khoId: e.target.value })} required>
-                                        <option value="">Chọn kho</option>
-                                        {khos.map((kho) => <option key={kho.id} value={kho.id}>{kho.tenKho}</option>)}
                                     </select>
                                 </label>
                                 {phieuForm.loaiPhieu === "NHAP" && (
