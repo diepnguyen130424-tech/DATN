@@ -18,6 +18,7 @@ const AIDoSize = lazy(() => import("./ai/AIDoSize"));
 const ChatWidget = lazy(() => import("./chat/ChatWidget"));
 const Contact = lazy(() => import("./Contact"));
 import { anhUrl, isActive } from "./CatalogCrud";
+import { RatingBadge, ProductReviews, ReviewModal } from "./Reviews";
 
 const API = "http://localhost:8080/api";
 
@@ -1775,8 +1776,6 @@ function ProductCard({ sanPham, index, xemSanPham, themVaoGio, selectedColor = "
     const coSale = !!kmInfo;
     const gia = coSale ? kmInfo.giaSauGiam : giaGoc;
 
-    const rating = (4.6 + (index % 4) * 0.1).toFixed(1);
-    const rc = 20 + index * 13;
     const sold = [1200, 856, 931, 1400, 640, 720, 1100, 950][index % 8];
     const sT = sold >= 1000 ? `${(sold / 1000).toFixed(1).replace(".0", "")}k` : sold;
 
@@ -1804,7 +1803,7 @@ function ProductCard({ sanPham, index, xemSanPham, themVaoGio, selectedColor = "
                 <div className="product-brand">{sanPham.thuongHieu?.tenThuongHieu || "FShop"}</div>
                 <h3>{sanPham.tenSanPham}</h3>
                 <div className="rating">
-                    <span>★</span> {rating}<small>({rc})</small><i>|</i><small>Đã bán {sT}</small>
+                    <RatingBadge sanPhamId={sanPham.id} /><i>|</i><small>Đã bán {sT}</small>
                 </div>
                 <div className="price-row">
                     <strong style={{ color: coSale ? "#e53935" : "" }}>{formatGia(gia)}</strong>
@@ -2083,6 +2082,13 @@ function ProductDetail({ sanPham, themVaoGio, setPage, khuyenMaiActive = null, s
     const [showSizeGuide, setShowSizeGuide] = useState(false);
     const [showAITryOn, setShowAITryOn] = useState(false);
     const [anh, setAnh] = useState(layAnhTheoMau(sanPham, firstVariant?.mauSac?.tenMau || ""));
+    const [tabMoTa, setTabMoTa] = useState("mota"); // mota | thongtin | danhgia
+    useEffect(() => {
+        // Bấm "(n đánh giá)" cạnh số sao -> mở tab Đánh giá
+        const moTab = () => setTabMoTa("danhgia");
+        window.addEventListener("fshop:mo-tab-danh-gia", moTab);
+        return () => window.removeEventListener("fshop:mo-tab-danh-gia", moTab);
+    }, []);
 
     // Lấy danh sách size và màu duy nhất
     const sizes = [...new Set(chiTietsHoatDong.map((item) => item?.kichCo?.tenKichCo).filter(Boolean))].sort((a, b) => {
@@ -2229,6 +2235,10 @@ function ProductDetail({ sanPham, themVaoGio, setPage, khuyenMaiActive = null, s
                     <div className="breadcrumb">Trang chủ / Sản phẩm / {sanPham.tenSanPham}</div>
                     <div className="detail-layout">
                         <div className="detail-gallery">
+                            <div className="detail-main-image">
+                                <img src={anh} alt={sanPham.tenSanPham} onError={anhLoi} />
+                                {isSoldOut && <div className="sold-out-overlay" style={{ fontSize: '20px', padding: '12px 24px' }}>{isNgungHoatDong ? "NGỪNG KINH DOANH" : "HẾT HÀNG"}</div>}
+                            </div>
                             <div className="detail-thumbnails" style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "nowrap" }}>
                                 {colors.map((color) => (
                                     <button key={color} type="button"
@@ -2241,27 +2251,40 @@ function ProductDetail({ sanPham, themVaoGio, setPage, khuyenMaiActive = null, s
                             </div>
                             <div className="detail-description">
                                 <div className="description-tabs">
-                                    <button className="active">Mô tả sản phẩm</button>
-                                    <button>Thông tin sản phẩm</button>
-                                    <button>Đánh giá</button>
+                                    <button type="button" className={tabMoTa === "mota" ? "active" : ""} onClick={() => setTabMoTa("mota")}>Mô tả sản phẩm</button>
+                                    <button type="button" className={tabMoTa === "thongtin" ? "active" : ""} onClick={() => setTabMoTa("thongtin")}>Thông tin sản phẩm</button>
+                                    <button type="button" className={tabMoTa === "danhgia" ? "active" : ""} onClick={() => setTabMoTa("danhgia")}>Đánh giá</button>
                                 </div>
-                                <div className="description-content">
-                                    <h2>{sanPham.tenSanPham}</h2>
-                                    <p>{sanPham.moTa || "Sản phẩm giày nam được thiết kế theo phong cách hiện đại, phù hợp sử dụng hàng ngày, đi làm, đi chơi và luyện tập thể thao."}</p>
-                                    <div className="specifications">
-                                        <div><span>Chất liệu</span><strong>{sanPham.chatLieu || "Đang cập nhật"}</strong></div>
-                                        <div><span>Kiểu dáng</span><strong>{sanPham.kieuDang || "Đang cập nhật"}</strong></div>
-                                        <div><span>Xuất xứ</span><strong>{sanPham.xuatXu || "Đang cập nhật"}</strong></div>
+                                {tabMoTa === "mota" && (
+                                    <div className="description-content">
+                                        <h2>{sanPham.tenSanPham}</h2>
+                                        <p>{sanPham.moTa || "Sản phẩm giày nam được thiết kế theo phong cách hiện đại, phù hợp sử dụng hàng ngày, đi làm, đi chơi và luyện tập."}</p>
                                     </div>
-                                </div>
+                                )}
+                                {tabMoTa === "thongtin" && (
+                                    <div className="description-content">
+                                        <div className="specifications">
+                                            <div><span>Thương hiệu</span><strong>{sanPham.thuongHieu?.tenThuongHieu || "FShop"}</strong></div>
+                                            <div><span>Chất liệu</span><strong>{sanPham.chatLieu || "Đang cập nhật"}</strong></div>
+                                            <div><span>Kiểu dáng</span><strong>{sanPham.kieuDang || "Đang cập nhật"}</strong></div>
+                                            <div><span>Xuất xứ</span><strong>{sanPham.xuatXu || "Đang cập nhật"}</strong></div>
+                                            <div><span>Màu sắc</span><strong>{colors.length ? colors.join(", ") : "Đang cập nhật"}</strong></div>
+                                            <div><span>Kích thước</span><strong>{[...new Set(chiTietsHoatDong.map((item) => item?.kichCo?.tenKichCo).filter(Boolean))].join(", ") || "Đang cập nhật"}</strong></div>
+                                        </div>
+                                    </div>
+                                )}
+                                {tabMoTa === "danhgia" && (
+                                    <div className="description-content">
+                                        <ProductReviews sanPhamId={sanPham.id} />
+                                    </div>
+                                )}
                             </div>
                         </div>
                         <div className="detail-info">
                             <div className="detail-brand">{sanPham.thuongHieu?.tenThuongHieu || "FSHOP"}</div>
                             <h1>{sanPham.tenSanPham}</h1>
                             <div className="detail-rating">
-                                <span>★</span> 4.8
-                                <span className="rating-count">(126 đánh giá)</span>
+                                <RatingBadge sanPhamId={sanPham.id} variant="detail" />
                             </div>
                             {kmInfo && !isSoldOut ? (
                                 <>
@@ -4734,6 +4757,9 @@ function OrderHistory({ taiKhoan, setPage, onRequestReturn }) {
     const [searchOrder, setSearchOrder] = useState("");
     const [currentPage, setCurrentPage] = useState(1);
     const itemsPerPage = 6; // Số đơn hàng trên 1 trang
+    const [reviewItem, setReviewItem] = useState(null); // dòng sản phẩm đang được đánh giá
+    const [dangXacNhanNhan, setDangXacNhanNhan] = useState(false);
+    const [thongBaoNhan, setThongBaoNhan] = useState("");
 
     const khachHangId = taiKhoan?.khachHangId;
 
@@ -4743,6 +4769,7 @@ function OrderHistory({ taiKhoan, setPage, onRequestReturn }) {
         DANG_CHUAN_BI: { label: "Đang chuẩn bị", step: 3, className: "preparing" },
         DANG_GIAO: { label: "Đang giao", step: 4, className: "shipping" },
         DA_GIAO: { label: "Đã giao", step: 5, className: "delivered" },
+        DA_THANH_TOAN: { label: "Hoàn tất - Đã thanh toán", step: 6, className: "paid" },
         DA_HUY: { label: "Đã hủy", step: 0, className: "cancelled" },
     };
 
@@ -4811,6 +4838,7 @@ function OrderHistory({ taiKhoan, setPage, onRequestReturn }) {
             __chiTiet: order.__chiTiet || [],
             __lichSu: order.__lichSu || [],
             __thanhToan: order.__thanhToan || null,
+            __danhGia: order.__danhGia || [],
         });
         setDetailLoading(true);
         setDetailError("");
@@ -4822,21 +4850,24 @@ function OrderHistory({ taiKhoan, setPage, onRequestReturn }) {
         }
 
         try {
-            const [detailResponse, historyResponse, paymentResponse] = await Promise.all([
+            const [detailResponse, historyResponse, paymentResponse, reviewResponse] = await Promise.all([
                 fetch(`${API}/hoa-don/${id}/chi-tiet`),
                 fetch(`${API}/hoa-don/${id}/lich-su`),
                 fetch(`${API}/hoa-don/${id}/thanh-toan`),
+                fetch(`${API}/danh-gia/hoa-don/${id}`).catch(() => null),
             ]);
 
             const detailData = detailResponse.ok ? await detailResponse.json() : [];
             const historyData = historyResponse.ok ? await historyResponse.json() : [];
             const paymentData = paymentResponse.ok ? await paymentResponse.json() : null;
+            const reviewData = reviewResponse && reviewResponse.ok ? await reviewResponse.json() : [];
 
             setSelectedOrder({
                 ...order,
                 __chiTiet: Array.isArray(detailData) ? detailData : [],
                 __lichSu: Array.isArray(historyData) ? historyData : [],
                 __thanhToan: paymentData,
+                __danhGia: Array.isArray(reviewData) ? reviewData : [],
             });
         } catch (err) {
             console.error("Lỗi tải chi tiết đơn hàng:", err);
@@ -4931,6 +4962,34 @@ function OrderHistory({ taiKhoan, setPage, onRequestReturn }) {
     };
 
     useEffect(() => { loadOrders(); }, [khachHangId]); // eslint-disable-line
+
+    // Khách xác nhận đã nhận hàng -> mở khóa đánh giá sản phẩm
+    const xacNhanDaNhan = async () => {
+        const id = getOrderId(selectedOrder);
+        if (!id || !khachHangId || dangXacNhanNhan) return;
+        setDangXacNhanNhan(true);
+        setDetailError("");
+        try {
+            const response = await fetch(`${API}/hoa-don/${id}/xac-nhan-nhan-hang?khachHangId=${khachHangId}`, { method: "PUT" });
+            if (!response.ok) {
+                let msg = "Không xác nhận được, vui lòng thử lại";
+                try { msg = (await response.json())?.message || msg; } catch { /* giữ thông báo mặc định */ }
+                throw new Error(msg);
+            }
+            setThongBaoNhan("Cảm ơn bạn! Giờ bạn có thể đánh giá các sản phẩm trong đơn hàng này.");
+            await loadOrders(true);
+        } catch (err) {
+            setDetailError(err.message);
+        } finally {
+            setDangXacNhanNhan(false);
+        }
+    };
+
+    // Chỉ đánh giá được khi đã nhận hàng (đơn giao: khách/hệ thống đã xác nhận; đơn tại quầy: đã thanh toán)
+    const coTheDanhGia = (order) => {
+        const key = normalizeStatus(order?.trangThai || order?.trangThaiDonHang || order?.trangThaiHoaDon);
+        return (key === "DA_GIAO" && !!order?.ngayNhanHang) || key === "DA_THANH_TOAN";
+    };
 
     // ⭐ PHÂN TRANG
     const totalPages = Math.max(1, Math.ceil(filteredOrders.length / itemsPerPage));
@@ -5122,6 +5181,27 @@ function OrderHistory({ taiKhoan, setPage, onRequestReturn }) {
                                             </div>
 
                                             {getStatus(selectedOrder).className === "delivered" && (
+                                                <div className="order-received-box" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", margin: "18px 0 6px", padding: "12px 16px", borderRadius: 10, background: selectedOrder.ngayNhanHang ? "#ecfdf3" : "#fff7ed", border: `1px solid ${selectedOrder.ngayNhanHang ? "#abefc6" : "#fed7aa"}` }}>
+                                                    {selectedOrder.ngayNhanHang ? (
+                                                        <span>✓ Đã xác nhận nhận hàng lúc {formatDate(selectedOrder.ngayNhanHang)}. Bạn có thể đánh giá sản phẩm bên dưới.</span>
+                                                    ) : (
+                                                        <>
+                                                            <span>Bạn đã nhận được hàng chưa? Xác nhận để đánh giá sản phẩm (đơn sẽ tự xác nhận sau 7 ngày).</span>
+                                                            <button
+                                                                type="button"
+                                                                onClick={xacNhanDaNhan}
+                                                                disabled={dangXacNhanNhan}
+                                                                style={{ border: "none", borderRadius: 10, padding: "10px 18px", background: "#16a34a", color: "#fff", fontWeight: 700, cursor: dangXacNhanNhan ? "wait" : "pointer", opacity: dangXacNhanNhan ? 0.7 : 1 }}
+                                                            >
+                                                                {dangXacNhanNhan ? "Đang xác nhận..." : "✓ Đã nhận được hàng"}
+                                                            </button>
+                                                        </>
+                                                    )}
+                                                </div>
+                                            )}
+                                            {thongBaoNhan && <div className="order-inline-error" style={{ background: "#ecfdf3", color: "#067647", borderColor: "#abefc6" }}>{thongBaoNhan}</div>}
+
+                                            {getStatus(selectedOrder).className === "delivered" && (
                                                 <div style={{ display: "flex", justifyContent: "flex-end", margin: "18px 0 6px" }}>
                                                     <button
                                                         type="button"
@@ -5191,14 +5271,17 @@ function OrderHistory({ taiKhoan, setPage, onRequestReturn }) {
                                                 {(() => {
                                                     const payment = selectedOrder.__thanhToan;
                                                     const paymentStatus = normalizeStatus(payment?.trangThai);
-                                                    const daThanhToan = paymentStatus === "DA_THANH_TOAN";
-                                                    const daHuy = paymentStatus === "DA_HUY" || paymentStatus === "THAT_BAI";
+                                                    // Đơn đã hoàn tất (DA_THANH_TOAN) thì chắc chắn đã thu tiền, kể cả dữ liệu cũ chưa đồng bộ
+                                                    const donHoanTat = normalizeStatus(selectedOrder?.trangThai) === "DA_THANH_TOAN";
+                                                    const daThanhToan = paymentStatus === "DA_THANH_TOAN" || donHoanTat;
+                                                    const daHuy = !daThanhToan && (paymentStatus === "DA_HUY" || paymentStatus === "THAT_BAI");
+                                                    const laTienMat = normalizeStatus(payment?.phuongThuc) === "TIEN_MAT";
 
                                                     const badgeStyle = daThanhToan
                                                         ? { color: "#15803d", background: "#dcfce7", label: "✓ Đã thanh toán" }
                                                         : daHuy
                                                             ? { color: "#b91c1c", background: "#fee2e2", label: "Đã hủy / thất bại" }
-                                                            : { color: "#b45309", background: "#fef3c7", label: payment ? "Đang chờ thanh toán" : "Chưa có dữ liệu thanh toán" };
+                                                            : { color: "#b45309", background: "#fef3c7", label: payment ? (laTienMat ? "Thanh toán khi nhận hàng" : "Đang chờ thanh toán") : "Chưa có dữ liệu thanh toán" };
 
                                                     return (
                                                         <>
@@ -5240,9 +5323,11 @@ function OrderHistory({ taiKhoan, setPage, onRequestReturn }) {
                                                                 </div>
                                                             )}
 
-                                                            {paymentStatus === "CHO_THANH_TOAN" && (
+                                                            {!daThanhToan && paymentStatus === "CHO_THANH_TOAN" && (
                                                                 <p style={{ margin: "12px 0 0", fontSize: 12, color: "#888" }}>
-                                                                    Hệ thống đang chờ xác nhận từ SePay. Trạng thái sẽ tự động cập nhật khi nhận được xác nhận thanh toán.
+                                                                    {laTienMat
+                                                                        ? "Bạn thanh toán bằng tiền mặt cho nhân viên giao hàng khi nhận hàng. Trạng thái sẽ chuyển thành \"Đã thanh toán\" sau khi cửa hàng xác nhận đã thu tiền."
+                                                                        : "Hệ thống đang chờ xác nhận từ SePay. Trạng thái sẽ tự động cập nhật khi nhận được xác nhận thanh toán."}
                                                                 </p>
                                                             )}
                                                         </>
@@ -5262,6 +5347,8 @@ function OrderHistory({ taiKhoan, setPage, onRequestReturn }) {
                                                             const sp = spct?.sanPham || {};
                                                             const size = spct?.kichCo?.tenKichCo || spct?.kichCo?.ten || spct?.kichCo?.size;
                                                             const color = spct?.mauSac?.tenMauSac || spct?.mauSac?.tenMau || spct?.mauSac?.ten;
+                                                            const daDanhGia = (selectedOrder.__danhGia || []).find((r) => String(r.chiTietHoaDonId) === String(item?.id));
+                                                            const duocDanhGia = coTheDanhGia(selectedOrder);
                                                             return (
                                                                 <div className="order-item-row" key={item?.id || index}>
                                                                     <div className="order-item-image">
@@ -5273,6 +5360,19 @@ function OrderHistory({ taiKhoan, setPage, onRequestReturn }) {
                                                                             {[size && `Size ${size}`, color && `Màu ${color}`].filter(Boolean).join(" · ") || "Chi tiết sản phẩm"}
                                                                         </span>
                                                                         <small>x{item?.soLuong || 0}</small>
+                                                                        {daDanhGia ? (
+                                                                            <span style={{ color: "#16a34a", fontWeight: 600, fontSize: 13 }}>
+                                                                                ★ Đã đánh giá {daDanhGia.soSao}/5{daDanhGia.phanHoi ? " · FShop đã phản hồi" : ""}
+                                                                            </span>
+                                                                        ) : duocDanhGia ? (
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => setReviewItem(item)}
+                                                                                style={{ alignSelf: "flex-start", marginTop: 6, border: "1px solid #c94f3f", borderRadius: 8, padding: "6px 14px", background: "#fff", color: "#c94f3f", fontWeight: 700, cursor: "pointer" }}
+                                                                            >
+                                                                                ★ Đánh giá
+                                                                            </button>
+                                                                        ) : null}
                                                                     </div>
                                                                     <strong>
                                                                         {formatGia(item?.thanhTien ?? Number(item?.donGia || 0) * Number(item?.soLuong || 0))}
@@ -5339,6 +5439,18 @@ function OrderHistory({ taiKhoan, setPage, onRequestReturn }) {
                     </>
                 )}
             </div>
+            {reviewItem && selectedOrder && (
+                <ReviewModal
+                    item={reviewItem}
+                    orderCode={getOrderCode(selectedOrder)}
+                    khachHangId={khachHangId}
+                    onClose={() => setReviewItem(null)}
+                    onSubmitted={async () => {
+                        setReviewItem(null);
+                        await openOrder(selectedOrder);
+                    }}
+                />
+            )}
         </main>
     );
 }

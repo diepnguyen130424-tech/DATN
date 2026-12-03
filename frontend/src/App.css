@@ -8611,6 +8611,7 @@ body { background: #fff; color: #171717; }
 .order-status-badge.preparing { background: #f1edff; color: #6843a5; }
 .order-status-badge.shipping { background: #e7f7f2; color: #147a63; }
 .order-status-badge.delivered { background: #eaf8ec; color: #21743a; }
+.order-status-badge.paid { background: #dcfce7; color: #15803d; }
 .order-status-badge.cancelled { background: #feecec; color: #b42318; }
 .order-status-badge.unknown { background: #eef1f5; color: #5f6b7a; }
 
@@ -12760,3 +12761,29 @@ body { background: #fff; color: #171717; }
 }
 
 .page-loading { padding: 48px 16px; text-align: center; color: #888; font-size: 14px; }
+
+
+/* ---------- ẢNH GIÀY LỚN Ở TRANG CHI TIẾT ---------- */
+.detail-main-image {
+  height: 640px !important;
+  min-height: 640px !important;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #f5f5f5;
+}
+.detail-main-image img {
+  width: 100% !important;
+  height: 100% !important;
+  padding: 6px !important;
+  object-fit: contain !important;
+}
+@media (max-width: 1100px) {
+  .detail-main-image { height: 520px !important; min-height: 520px !important; }
+}
+@media (max-width: 760px) {
+  .detail-main-image { height: 380px !important; min-height: 380px !important; }
+}
+/* Đánh giá nằm trong tab: bỏ viền/khoảng thừa của section */
+.description-content .rv-section { margin: 0; padding: 0; border: 0; box-shadow: none; background: transparent; }
+.description-content .rv-section > h2 { display: none; }

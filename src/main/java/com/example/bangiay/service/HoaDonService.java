@@ -1996,6 +1996,19 @@ public class HoaDonService {
                         hoaDon
                 );
 
+        // Đơn hoàn tất (đã thu tiền) -> đồng bộ bản ghi thanh toán, tránh hiện "Đang chờ thanh toán"
+        if ("DA_THANH_TOAN".equals(moi)) {
+            LocalDateTime now = LocalDateTime.now();
+            for (ThanhToan tt : thanhToanRepository.findByHoaDon_Id(hoaDonDaLuu.getId())) {
+                String ttCu = tt.getTrangThai() == null ? "" : tt.getTrangThai().trim().toUpperCase();
+                if (!"DA_THANH_TOAN".equals(ttCu) && !"DA_HUY".equals(ttCu)) {
+                    tt.setTrangThai("DA_THANH_TOAN");
+                    tt.setNgayThanhToan(now);
+                    thanhToanRepository.save(tt);
+                }
+            }
+        }
+
         ghiLichSu(
                 hoaDonDaLuu,
                 trangThai,

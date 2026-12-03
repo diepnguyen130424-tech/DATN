@@ -64,11 +64,12 @@ public class DanhGiaService {
         if (hd.getKhachHang() == null || !hd.getKhachHang().getId().equals(req.getKhachHangId())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Bạn chỉ có thể đánh giá sản phẩm trong đơn hàng của mình");
         }
-        // Mua thành công = đơn đã giao (DA_GIAO) hoặc đã hoàn tất (DA_THANH_TOAN)
-        if (!"DA_GIAO".equalsIgnoreCase(hd.getTrangThai())
-                && !"DA_THANH_TOAN".equalsIgnoreCase(hd.getTrangThai())) {
+        // Mua thành công = đơn giao đã được khách (hoặc hệ thống) xác nhận nhận hàng, hoặc đơn tại quầy đã thanh toán
+        boolean daNhanHang = "DA_GIAO".equalsIgnoreCase(hd.getTrangThai()) && hd.getNgayNhanHang() != null;
+        boolean daThanhToanTaiQuay = "DA_THANH_TOAN".equalsIgnoreCase(hd.getTrangThai());
+        if (!daNhanHang && !daThanhToanTaiQuay) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Chỉ có thể đánh giá sau khi đơn hàng đã được giao thành công");
+                    "Chỉ có thể đánh giá sau khi bạn đã nhận hàng và xác nhận trong đơn hàng");
         }
         if (danhGiaRepository.existsByChiTietHoaDon_Id(ct.getId())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Bạn đã đánh giá sản phẩm này rồi");

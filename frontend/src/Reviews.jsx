@@ -64,7 +64,10 @@ export function RatingBadge({ sanPhamId, variant = "card" }) {
                 <button
                     type="button"
                     className="rv-jump"
-                    onClick={() => document.getElementById("danh-gia")?.scrollIntoView({ behavior: "smooth" })}
+                    onClick={() => {
+                        window.dispatchEvent(new Event("fshop:mo-tab-danh-gia"));
+                        setTimeout(() => document.getElementById("danh-gia")?.scrollIntoView({ behavior: "smooth", block: "center" }), 80);
+                    }}
                 >
                     ({tk.tongSo} đánh giá)
                 </button>
