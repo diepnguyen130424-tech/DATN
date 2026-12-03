@@ -3407,12 +3407,23 @@ function Checkout({ gioHang, gioHangId, setPage, setGioHang, setSelectedVariantI
     const [voucherList, setVoucherList] = useState([]);
     const [loadingVoucherList, setLoadingVoucherList] = useState(false);
     const MAX_VOUCHER = 1;
-    const coVoucherFreeship = vouchers.some((v) => laVoucherFreeshipThat(v) && !voucherLoi[v.id]);
     const diaChiDangChon = addresses.find((a) => String(a.id) === String(selectedAddressId));
     const phiShipDiaChi = Number(shipInfo?.phiShip ?? diaChiDangChon?.phiShip ?? phiShipMoi ?? PHI_SHIP_MAC_DINH);
-    const phiVanChuyen = coVoucherFreeship ? 0 : phiShipDiaChi;
-    // Voucher đã bị ngưng / hết hạn thì không tính giảm giá nữa
-    const tienGiam = vouchers.reduce((s, v) => (voucherLoi[v.id] ? s : s + Number(v.tienGiam || 0)), 0);
+    const phiVanChuyen = phiShipDiaChi; // luôn hiện đúng phí ship; voucher freeship sẽ hiện ở dòng "Giảm giá" bên dưới
+    /* Voucher đã bị ngưng / hết hạn thì không tính giảm giá nữa.
+       Mọi voucher freeship (loại FREESHIP, hoặc mã FREE... giảm tiền) đều chỉ được trừ TỐI ĐA bằng phí ship,
+       trừ hết ship rồi thì không trừ lấn sang tiền sản phẩm -> hiển thị giống nhau: "Giảm giá (mã) -phí ship". */
+    const coVoucherTruShip = vouchers.some((v) => !voucherLoi[v.id] && (laVoucherFreeshipThat(v) || isVoucherFreeship(v)));
+    let shipConLai = phiShipDiaChi;
+    const tienGiam = vouchers.reduce((s, v) => {
+        if (voucherLoi[v.id]) return s;
+        let g;
+        if (laVoucherFreeshipThat(v)) g = shipConLai;                                              // FREESHIP: trừ hết phí ship
+        else if (isVoucherFreeship(v)) g = Math.max(0, Math.min(Number(v.tienGiam || 0), shipConLai)); // kiểu freeship: tối đa bằng phí ship
+        else return s + Number(v.tienGiam || 0);                                                   // voucher giảm giá thường
+        shipConLai -= g;
+        return s + g;
+    }, 0);
 
     const tongTienSale = gioHang.reduce((sum, it) => {
         const { gia } = tinhGiaItem(it, khuyenMaiActive);
@@ -3489,12 +3500,17 @@ function Checkout({ gioHang, gioHangId, setPage, setGioHang, setSelectedVariantI
         const loai = String(v?.loaiGiam || "").toUpperCase();
         const gt = Number(v?.giaTriGiam || 0);
         if (loai === "FREESHIP") return phiShipDiaChi;
+        let g;
         if (loai === "PHAN_TRAM") {
-            let g = (tong * gt) / 100;
+            g = (tong * gt) / 100;
             if (Number(v?.giamToiDa) > 0) g = Math.min(g, Number(v.giamToiDa));
-            return Math.round(g);
+            g = Math.round(g);
+        } else {
+            g = Math.min(gt, tong);
         }
-        return Math.min(gt, tong);
+        // Voucher kiểu freeship chỉ giảm tối đa bằng phí ship
+        if (isVoucherFreeship(v)) g = Math.min(g, Number(phiShipDiaChi) || 0);
+        return g;
     };
 
     const khoaDanhGia = JSON.stringify([
@@ -3542,9 +3558,10 @@ function Checkout({ gioHang, gioHangId, setPage, setGioHang, setSelectedVariantI
                     }
                     const loai = String(v.loaiGiam || "").toUpperCase();
                     const tuServer = Number(d?.tienGiam);
-                    const giam = loai === "FREESHIP"
+                    const giamTho = loai === "FREESHIP"
                         ? Number(phiShipDiaChi) || 0
                         : (Number.isFinite(tuServer) && tuServer > 0 ? tuServer : tinhGiamDuKien(v, tong));
+                    const giam = isVoucherFreeship(v) ? Math.min(giamTho, Number(phiShipDiaChi) || 0) : giamTho;
                     kq[v.id] = { ok: true, giam, ly: "" };
                 } catch {
                     // Lỗi mạng: tạm tính phía client, đến lúc bấm chọn backend vẫn kiểm tra lại
@@ -3648,7 +3665,7 @@ function Checkout({ gioHang, gioHangId, setPage, setGioHang, setSelectedVariantI
                 id: result.id ?? result.voucherId ?? voucher.id,
                 maVoucher: result.maVoucher || code,
                 tenVoucher: result.tenVoucher || voucher.tenVoucher || code,
-                loaiGiam: result.loaiGiam || voucher.loaiGiam,
+                loaiGiam: voucher.loaiGiam || result.loaiGiam,
                 giaTriGiam: result.giaTriGiam ?? voucher.giaTriGiam,
             }]);
             setShowVoucherList(false);
@@ -4461,7 +4478,7 @@ ${invoiceHtml.outerHTML}
                 <span style={{ color: "#24833b", fontWeight: "bold" }}>✓</span>
                 <strong>{v.maVoucher}</strong>
                 {isFree ? (
-                    <> — <strong>Miễn phí vận chuyển</strong></>
+                    <> — <strong>Miễn phí vận chuyển</strong>{tienGiam > 0 && <> (trừ {formatGia(tienGiam)} vào phí ship)</>}</>
                 ) : (
                     <> — giảm <strong>{formatGia(v.tienGiam)}</strong></>
                 )}
@@ -4510,7 +4527,7 @@ ${invoiceHtml.outerHTML}
                                                 </div>
                                             );
                                         })}
-                                        {coVoucherFreeship && (
+                                        {coVoucherTruShip && (
                                             <div className="freeship-notice">🚚 Đã áp dụng voucher FREESHIP — Miễn phí vận chuyển</div>
                                         )}
                                     </div>
@@ -4523,7 +4540,7 @@ ${invoiceHtml.outerHTML}
                                     <span style={{ flex: 1, minWidth: 0 }}>
                                         <span style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", fontWeight: 700, marginBottom: 6 }}><span>{hoTen || "Chưa có người nhận"}</span><span style={{ color: "#777", fontWeight: 400 }}>{soDienThoai}</span>{diaChiDangChon?.macDinh && <span style={{ color: "#e65336", border: "1px solid #e65336", borderRadius: 3, padding: "1px 5px", fontSize: 11 }}>Mặc định</span>}</span>
                                         <span style={{ display: "block", color: diaChi ? "#555" : "#999", fontSize: 13, lineHeight: 1.5, overflowWrap: "anywhere" }}>{diaChi || "Chọn hoặc thêm địa chỉ giao hàng"}</span>
-                                        <span style={{ display: "block", color: "#e65336", fontSize: 12, marginTop: 5 }}>{shipLoading ? "Đang tính phí vận chuyển..." : `Phí vận chuyển: ${coVoucherFreeship ? "Miễn phí (voucher)" : formatGia(phiVanChuyen)}`}</span>
+                                        <span style={{ display: "block", color: "#e65336", fontSize: 12, marginTop: 5 }}>{shipLoading ? "Đang tính phí vận chuyển..." : `Phí vận chuyển: ${formatGia(phiVanChuyen)}${coVoucherTruShip && tienGiam > 0 ? " (đã trừ bằng voucher)" : ""}`}</span>
                                     </span>
                                     <span style={{ color: "#888", fontSize: 24 }}>›</span>
                                 </button>
