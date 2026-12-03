@@ -3,6 +3,14 @@ import { useEffect, useState } from "react";
 
 const API = "http://localhost:8080/api";
 
+function readCatalogCache(key) {
+    try { const raw = sessionStorage.getItem(key); if (!raw) return null; const entry = JSON.parse(raw); return Array.isArray(entry?.data) ? entry.data : null; } catch { return null; }
+}
+function writeCatalogCache(key, data) {
+    try { sessionStorage.setItem(key, JSON.stringify({ time: Date.now(), data })); } catch { /* Cache is optional. */ }
+}
+
+
 const inputStyle = {
     width: "400px",
     maxWidth: "100%",
@@ -69,7 +77,7 @@ function hienThiTrangThai(trangThai) {
 }
 
 function AdminKichCo() {
-    const [items, setItems] = useState([]);
+    const [items, setItems] = useState(() => readCatalogCache("fshop:catalog:kich-co") || []);
     const [search, setSearch] = useState("");
     const [form, setForm] = useState({
         tenKichCo: "",
@@ -77,22 +85,21 @@ function AdminKichCo() {
     });
     const [editing, setEditing] = useState(null);
     const [showForm, setShowForm] = useState(false);
-    const [loading, setLoading] = useState(true);
+    const [loading, setLoading] = useState(() => !readCatalogCache("fshop:catalog:kich-co"));
     const [currentPage, setCurrentPage] = useState(1);
     const itemsPerPage = 5;
 
-    const taiDuLieu = async () => {
+    const taiDuLieu = async (force = false) => {
+        if (!force) { const cached = readCatalogCache("fshop:catalog:kich-co"); if (cached) setItems(cached); }
         try {
-            const res = await fetch(`${API}/kich-co`);
-
-            if (res.ok) {
-                setItems(await res.json());
-            }
-        } catch (e) {
-            console.error(e);
-        } finally {
-            setLoading(false);
-        }
+            const res = await fetch(`${API}/kich-co`, { cache: "no-store" });
+            if (!res.ok) throw new Error("Không tải được dữ liệu");
+            const data = await res.json();
+            const list = Array.isArray(data) ? data : [];
+            setItems(list);
+            writeCatalogCache("fshop:catalog:kich-co", list);
+        } catch (e) { console.error(e); }
+        finally { setLoading(false); }
     };
 
     useEffect(() => {

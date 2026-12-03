@@ -20,6 +20,25 @@ import {
     trongKhoangNgay,
 } from "./HoaDonShared.jsx";
 const API = "http://localhost:8080/api";
+const POS_PRODUCTS_CACHE_KEY = "fshop:pos:products:v2";
+function readPOSProductsCache() {
+    try {
+        const raw = sessionStorage.getItem(POS_PRODUCTS_CACHE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed?.data) ? parsed.data : null;
+    } catch { return null; }
+}
+function writePOSProductsCache(data) {
+    try {
+        sessionStorage.setItem(POS_PRODUCTS_CACHE_KEY, JSON.stringify({
+            time: Date.now(),
+            data,
+        }));
+    } catch (error) {
+        console.warn("Không thể lưu cache sản phẩm bán hàng:", error);
+    }
+}
 function readDashboardCache(key = "last") {
     try {
         const raw = sessionStorage.getItem(`fshop:dashboard:${key}`);
@@ -96,6 +115,9 @@ async function getHoaDons(force = false) {
     return promise;
 }
 async function getKhachHangs(force = false) {
+    if (!force && !adminDataCache.khachHangs) {
+        adminDataCache.khachHangs = readAdminSessionCache("khach-hangs");
+    }
     if (!force && adminDataCache.khachHangs) {
         return adminDataCache.khachHangs;
     }
@@ -112,6 +134,7 @@ async function getKhachHangs(force = false) {
             }
             const danhSach = Array.isArray(data) ? data : [];
             adminDataCache.khachHangs = danhSach;
+            writeAdminSessionCache("khach-hangs", danhSach);
             return danhSach;
         })
         .finally(() => {
@@ -2253,9 +2276,9 @@ const searchInputStyle = {
     background: "#fff"
 };
 function CustomerContent() {
-    const [customers, setCustomers] = useState([]);
+    const [customers, setCustomers] = useState(() => readAdminSessionCache("khach-hangs") || adminDataCache.khachHangs || []);
     const [search, setSearch] = useState("");
-    const [loading, setLoading] = useState(true);
+    const [loading, setLoading] = useState(() => !readAdminSessionCache("khach-hangs"));
     const [refreshing, setRefreshing] = useState(false);
     const [selected, setSelected] = useState(null);
     const [addresses, setAddresses] = useState([]);
@@ -2922,9 +2945,9 @@ function CustomerContent() {
     );
 }
 function EmployeeContent() {
-    const [employees, setEmployees] = useState([]);
+    const [employees, setEmployees] = useState(() => readAdminSessionCache("nhan-viens") || []);
     const [search, setSearch] = useState("");
-    const [loading, setLoading] = useState(true);
+    const [loading, setLoading] = useState(() => !readAdminSessionCache("nhan-viens"));
     const [selected, setSelected] = useState(null);
     const [selectedEdit, setSelectedEdit] = useState(null);
     const [showAdd, setShowAdd] = useState(false);
@@ -2944,9 +2967,12 @@ function EmployeeContent() {
     });
     const taiNhanVien = async () => {
         try {
-            const res = await fetch(`${API}/nhan-vien`);
+            const res = await fetch(`${API}/nhan-vien`, { cache: "no-store" });
             if (res.ok) {
-                setEmployees(await res.json());
+                const data = await res.json();
+                const list = Array.isArray(data) ? data : [];
+                setEmployees(list);
+                writeAdminSessionCache("nhan-viens", list);
             }
         }
         catch (err) {
@@ -3842,9 +3868,10 @@ export function BanHangTaiQuayContent({ taiKhoan = null, nhanVienId = null } = {
     const BANK_ACCOUNT_NO = "0867596002";
     const BANK_ACCOUNT_NAME = "FBShop";
     const [successBill, setSuccessBill] = useState(null);
-    const [products, setProducts] = useState([]);
+    // Hiển thị danh sách đã cache ngay khi vào trang/F5, sau đó đồng bộ nền từ API.
+    const [products, setProducts] = useState(() => readPOSProductsCache() || []);
     const [search, setSearch] = useState("");
-    const [loading, setLoading] = useState(true);
+    const [loading, setLoading] = useState(() => !(readPOSProductsCache()?.length));
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
     const [selectedProduct, setSelectedProduct] = useState(null);
@@ -3857,7 +3884,7 @@ export function BanHangTaiQuayContent({ taiKhoan = null, nhanVienId = null } = {
     const [phuongThucThanhToan, setPhuongThucThanhToan] = useState("TIEN_MAT");
     const [paymentModalOpen, setPaymentModalOpen] = useState(false);
     const [cashGiven, setCashGiven] = useState("");
-    const [customers, setCustomers] = useState([]);
+    const [customers, setCustomers] = useState(() => readAdminSessionCache("khach-hangs") || adminDataCache.khachHangs || []);
     const [showNewCustomer, setShowNewCustomer] = useState(false);
     const [newCustomerName, setNewCustomerName] = useState("");
     const [newCustomerPhone, setNewCustomerPhone] = useState("");
@@ -3893,41 +3920,29 @@ export function BanHangTaiQuayContent({ taiKhoan = null, nhanVienId = null } = {
         }));
     };
     const loadProducts = async () => {
+        const hasVisibleProducts = products.length > 0;
         try {
-            setLoading(true);
+            // Không che danh sách đang hiển thị khi refresh; chỉ hiện loading ở lần tải đầu.
+            if (!hasVisibleProducts) setLoading(true);
             setError("");
-            // Lấy danh sách và toàn bộ biến thể trong 2 request song song,
-            // tránh gọi API chi tiết riêng cho từng sản phẩm.
-            const [response, variantsResponse] = await Promise.all([
-                fetch(`${API}/san-pham`),
-                fetch(`${API}/san-pham-chi-tiet`),
-            ]);
+
+            // Một request lấy sản phẩm kèm biến thể lite, không tải toàn bộ biến thể lần hai.
+            const response = await fetch(`${API}/san-pham/kem-bien-the`);
             const raw = await response.text();
             let data;
             try { data = raw ? JSON.parse(raw) : []; } catch { data = []; }
             if (!response.ok) {
                 throw new Error(data?.message || data?.error || raw || "Không tải được sản phẩm");
             }
-            if (!variantsResponse.ok) {
-                throw new Error("Không tải được biến thể sản phẩm");
-            }
 
-            const variantsRaw = await variantsResponse.json();
             const danhSach = Array.isArray(data) ? data : [];
-            const allVariants = Array.isArray(variantsRaw) ? variantsRaw : [];
-            const variantsByProduct = new Map();
-            allVariants.forEach((variant) => {
-                const productId = variant?.sanPham?.id ?? variant?.sanPhamId;
-                if (productId == null) return;
-                const key = String(productId);
-                if (!variantsByProduct.has(key)) variantsByProduct.set(key, []);
-                variantsByProduct.get(key).push(variant);
-            });
-
             const productsWithDetails = danhSach.map((product) => {
-                const chiTiet = variantsByProduct.get(String(product.id)) || [];
+                const chiTiet = Array.isArray(product?.chiTiets)
+                    ? product.chiTiets
+                    : Array.isArray(product?.chiTiet) ? product.chiTiet : [];
                 const activeVariants = chiTiet.filter(
-                    (variant) => !variant.trangThai || String(variant.trangThai).toUpperCase() === "HOAT_DONG"
+                    (variant) => !variant.trangThai ||
+                        String(variant.trangThai).toUpperCase() === "HOAT_DONG"
                 );
                 const pricedVariants = activeVariants
                     .map((variant) => Number(variant.giaBan ?? variant.gia ?? variant.donGia ?? 0))
@@ -3946,14 +3961,20 @@ export function BanHangTaiQuayContent({ taiKhoan = null, nhanVienId = null } = {
                     loiTaiBienThe: false,
                 };
             });
+
             setProducts(productsWithDetails);
+            writePOSProductsCache(productsWithDetails);
         } catch (e) {
+            // Nếu có cache, giữ nguyên danh sách cũ thay vì làm trống màn hình.
             setError(e.message || "Không thể tải sản phẩm từ máy chủ.");
         } finally {
             setLoading(false);
         }
     };
     useEffect(() => { Promise.resolve().then(loadProducts); }, []);
+    useEffect(() => {
+        if (products.length) writePOSProductsCache(products);
+    }, [products]);
     useEffect(() => {
         getKhachHangs(true)
             .then(data => setCustomers(Array.isArray(data) ? data : []))
@@ -4059,9 +4080,15 @@ export function BanHangTaiQuayContent({ taiKhoan = null, nhanVienId = null } = {
         }
         try {
             setSelectedProduct(product); setVariants([]); setSelectedVariantId(""); setLoadingVariants(true); setError("");
-            const response = await fetch(`${API}/san-pham/${product.id}/chi-tiet`);
-            const raw = await response.text(); let data; try { data = raw ? JSON.parse(raw) : []; } catch { data = []; }
-            if (!response.ok) throw new Error(data?.message || data?.error || raw || "Không tải được size/màu sản phẩm");
+            let data = Array.isArray(product?.chiTiet) ? product.chiTiet : [];
+
+            // API tổng hợp đã có sẵn size/màu; chỉ gọi riêng nếu cache/dữ liệu cũ không có.
+            if (!data.length) {
+                const response = await fetch(`${API}/san-pham/${product.id}/chi-tiet`);
+                const raw = await response.text();
+                try { data = raw ? JSON.parse(raw) : []; } catch { data = []; }
+                if (!response.ok) throw new Error(data?.message || data?.error || raw || "Không tải được size/màu sản phẩm");
+            }
             const available = (Array.isArray(data) ? data : [])
                 .filter(v =>
                     Number(v.soLuongTon) > 0 &&

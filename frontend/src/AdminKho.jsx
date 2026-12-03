@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import "./AdminKho.css";
+import { CompactPager } from "./HoaDonShared.jsx";
 
 const API = "http://localhost:8080/api";
+const PAGE_SIZE = 10;
 
 const emptyPhieu = {
     loaiPhieu: "NHAP",
@@ -48,6 +50,13 @@ export default function AdminKho() {
     const [nccs, setNccs] = useState([]);
     const [spcts, setSpcts] = useState([]);
 
+    // Phân trang độc lập cho từng danh sách trong màn hình kho.
+    const [overviewPage, setOverviewPage] = useState(1);
+    const [stockPage, setStockPage] = useState(1);
+    const [phieuPage, setPhieuPage] = useState(1);
+    const [movementPage, setMovementPage] = useState(1);
+    const [supplierPage, setSupplierPage] = useState(1);
+
     const [keyword, setKeyword] = useState("");
     const [stockStatus, setStockStatus] = useState("");
     const [phieuKeyword, setPhieuKeyword] = useState("");
@@ -61,48 +70,37 @@ export default function AdminKho() {
     const [phieuForm, setPhieuForm] = useState(emptyPhieu);
     const [nccForm, setNccForm] = useState(emptyNcc);
 
-    const loadData = async () => {
+    const loadData = async (targetTab = tab, force = false) => {
+        const cacheKey = (key) => `fshop:kho:${key}`;
+        const cacheRead = (key) => { try { const raw = sessionStorage.getItem(cacheKey(key)); return raw ? JSON.parse(raw).data : null; } catch { return null; } };
+        const cacheWrite = (key, value) => { try { sessionStorage.setItem(cacheKey(key), JSON.stringify({ time: Date.now(), data: value })); } catch { /* optional */ } };
+        const endpoints = {
+            overview: [["overview", "/kho/overview", setOverview]],
+            ton: [["ton", "/kho/ton-kho", setTonKho]],
+            phieu: [["phieu", "/kho/phieu", setPhieuKho], ["khos", "/kho/danh-sach", setKhos], ["ncc", "/kho/nha-cung-cap", setNccs], ["spct", "/san-pham-chi-tiet", setSpcts]],
+            "lich-su": [["bien-dong", "/kho/bien-dong", setBienDong]],
+            ncc: [["ncc", "/kho/nha-cung-cap", setNccs]],
+            all: [["overview", "/kho/overview", setOverview], ["ton", "/kho/ton-kho", setTonKho], ["phieu", "/kho/phieu", setPhieuKho], ["bien-dong", "/kho/bien-dong", setBienDong], ["khos", "/kho/danh-sach", setKhos], ["ncc", "/kho/nha-cung-cap", setNccs], ["spct", "/san-pham-chi-tiet", setSpcts]],
+        };
+        const tasks = endpoints[targetTab] || endpoints.overview;
+        if (!force) tasks.forEach(([key, , setter]) => { const cached = cacheRead(key); if (cached !== null) setter(cached); });
         try {
             setError("");
-
-            const [
-                overviewRes,
-                tonRes,
-                phieuRes,
-                movementRes,
-                khoRes,
-                nccRes,
-                spctRes,
-            ] = await Promise.all([
-                fetch(`${API}/kho/overview`),
-                fetch(`${API}/kho/ton-kho`),
-                fetch(`${API}/kho/phieu`),
-                fetch(`${API}/kho/bien-dong`),
-                fetch(`${API}/kho/danh-sach`),
-                fetch(`${API}/kho/nha-cung-cap`),
-                fetch(`${API}/san-pham-chi-tiet`),
-            ]);
-
-            if (!overviewRes.ok || !tonRes.ok || !phieuRes.ok) {
-                throw new Error("Không thể tải dữ liệu kho");
-            }
-
-            setOverview(await overviewRes.json());
-            setTonKho(await tonRes.json());
-            setPhieuKho(await phieuRes.json());
-            setBienDong(movementRes.ok ? await movementRes.json() : []);
-            setKhos(khoRes.ok ? await khoRes.json() : []);
-            setNccs(nccRes.ok ? await nccRes.json() : []);
-            setSpcts(spctRes.ok ? await spctRes.json() : []);
-        } catch (e) {
-            setError(e.message || "Không thể tải dữ liệu kho");
-        }
+            await Promise.all(tasks.map(async ([key, path, setter]) => {
+                const response = await fetch(`${API}${path}`, { cache: "no-store" });
+                if (!response.ok) { if (["bien-dong", "khos", "ncc", "spct"].includes(key)) return; throw new Error(`Không thể tải dữ liệu ${key}`); }
+                const data = await response.json();
+                const normalized = key === "overview" ? (data || {}) : (Array.isArray(data) ? data : []);
+                setter(normalized); cacheWrite(key, normalized);
+            }));
+        } catch (e) { setError(e.message || "Không thể tải dữ liệu kho"); }
     };
 
     useEffect(() => {
-        // eslint-disable-next-line react-hooks/set-state-in-effect
-        loadData();
-    }, []);
+        // Chỉ tải dữ liệu của tab đang mở, không gọi 7 API ngay khi vào trang.
+        void loadData(tab, false);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [tab]);
 
     const filteredStock = useMemo(() => {
         const text = keyword.trim().toLowerCase();
@@ -132,6 +130,34 @@ export default function AdminKho() {
         });
     }, [phieuKho, phieuKeyword, phieuType]);
 
+    const overviewRows = overview.canNhapThem || [];
+    const overviewTotalPages = Math.max(1, Math.ceil(overviewRows.length / PAGE_SIZE));
+    const safeOverviewPage = Math.min(overviewPage, overviewTotalPages);
+    const pagedOverview = overviewRows.slice((safeOverviewPage - 1) * PAGE_SIZE, safeOverviewPage * PAGE_SIZE);
+
+    const stockTotalPages = Math.max(1, Math.ceil(filteredStock.length / PAGE_SIZE));
+    const safeStockPage = Math.min(stockPage, stockTotalPages);
+    const pagedStock = filteredStock.slice((safeStockPage - 1) * PAGE_SIZE, safeStockPage * PAGE_SIZE);
+
+    const phieuTotalPages = Math.max(1, Math.ceil(filteredPhieu.length / PAGE_SIZE));
+    const safePhieuPage = Math.min(phieuPage, phieuTotalPages);
+    const pagedPhieu = filteredPhieu.slice((safePhieuPage - 1) * PAGE_SIZE, safePhieuPage * PAGE_SIZE);
+
+    const movementTotalPages = Math.max(1, Math.ceil(bienDong.length / PAGE_SIZE));
+    const safeMovementPage = Math.min(movementPage, movementTotalPages);
+    const pagedMovements = bienDong.slice((safeMovementPage - 1) * PAGE_SIZE, safeMovementPage * PAGE_SIZE);
+
+    const supplierTotalPages = Math.max(1, Math.ceil(nccs.length / PAGE_SIZE));
+    const safeSupplierPage = Math.min(supplierPage, supplierTotalPages);
+    const pagedSuppliers = nccs.slice((safeSupplierPage - 1) * PAGE_SIZE, safeSupplierPage * PAGE_SIZE);
+
+    const pageSummary = (page, total, count) => {
+        if (count === 0) return "Không có dữ liệu";
+        const from = (page - 1) * PAGE_SIZE + 1;
+        const to = Math.min(page * PAGE_SIZE, count);
+        return `Hiển thị ${from}–${to} / ${count}`;
+    };
+
     const viewPhieu = async (id) => {
         try {
             const response = await fetch(`${API}/kho/phieu/${id}`);
@@ -144,12 +170,15 @@ export default function AdminKho() {
     };
 
     const openPhieu = (type) => {
-        setPhieuForm({
-            ...emptyPhieu,
-            loaiPhieu: type,
-            khoId: khos[0]?.id || "",
-        });
+        let khoMacDinh = khos[0]?.id || "";
+        try {
+            const cached = JSON.parse(sessionStorage.getItem("fshop:kho:khos") || "null");
+            khoMacDinh = khoMacDinh || cached?.data?.[0]?.id || "";
+        } catch { /* optional */ }
+        setPhieuForm((old) => ({ ...old, ...emptyPhieu, loaiPhieu: type, khoId: khoMacDinh || old.khoId || "" }));
         setShowPhieuModal(true);
+        // Hiển thị form ngay, dữ liệu kho/SKU cập nhật nền nếu chưa có cache.
+        void loadData("phieu", false);
     };
 
     const changeDetail = (index, field, value) => {
@@ -235,7 +264,7 @@ export default function AdminKho() {
             }
 
             setShowPhieuModal(false);
-            await loadData();
+            await loadData("all", true);
             alert("Đã tạo phiếu kho thành công");
         } catch (e) {
             alert(e.message || "Có lỗi xảy ra");
@@ -271,7 +300,7 @@ export default function AdminKho() {
 
             setShowNccModal(false);
             setNccForm(emptyNcc);
-            await loadData();
+            await loadData("all", true);
             alert("Đã thêm nhà cung cấp");
         } catch (e) {
             alert(e.message || "Có lỗi xảy ra");
@@ -368,7 +397,7 @@ export default function AdminKho() {
                                 <tbody>
                                 {overview.canNhapThem.length === 0 ? (
                                     <tr><td colSpan="6" className="kho-empty">Kho đang đủ hàng.</td></tr>
-                                ) : overview.canNhapThem.map((item) => (
+                                ) : pagedOverview.map((item) => (
                                     <tr key={item.id}>
                                         <td><strong>{item.maSku}</strong></td>
                                         <td>{item.tenSanPham}</td>
@@ -380,6 +409,10 @@ export default function AdminKho() {
                                 ))}
                                 </tbody>
                             </table>
+                        </div>
+                        <div className="kho-pagination">
+                            <span>{pageSummary(safeOverviewPage, overviewTotalPages, overviewRows.length)}</span>
+                            <CompactPager page={safeOverviewPage} totalPages={overviewTotalPages} onPageChange={setOverviewPage} />
                         </div>
                     </section>
 
@@ -419,16 +452,16 @@ export default function AdminKho() {
                     <div className="kho-filter">
                         <input
                             value={keyword}
-                            onChange={(e) => setKeyword(e.target.value)}
+                            onChange={(e) => { setKeyword(e.target.value); setStockPage(1); }}
                             placeholder="Tìm kiếm sản phẩm, size, màu..."
                         />
-                        <select value={stockStatus} onChange={(e) => setStockStatus(e.target.value)}>
+                        <select value={stockStatus} onChange={(e) => { setStockStatus(e.target.value); setStockPage(1); }}>
                             <option value="">Tất cả trạng thái</option>
                             <option value="CON_HANG">Còn hàng</option>
                             <option value="SAP_HET">Sắp hết</option>
                             <option value="HET_HANG">Hết hàng</option>
                         </select>
-                        <button onClick={() => { setKeyword(""); setStockStatus(""); }}>Đặt lại</button>
+                        <button onClick={() => { setKeyword(""); setStockStatus(""); setStockPage(1); }}>Đặt lại</button>
                     </div>
 
                     <div className="kho-table-wrap">
@@ -448,7 +481,7 @@ export default function AdminKho() {
                             <tbody>
                             {filteredStock.length === 0 ? (
                                 <tr><td colSpan="8" className="kho-empty">Không có dữ liệu tồn kho.</td></tr>
-                            ) : filteredStock.map((item) => (
+                            ) : pagedStock.map((item) => (
                                 <tr key={item.id}>
                                     <td><strong>{item.maSku}</strong></td>
                                     <td>{item.tenSanPham}</td>
@@ -462,6 +495,10 @@ export default function AdminKho() {
                             ))}
                             </tbody>
                         </table>
+                    </div>
+                    <div className="kho-pagination">
+                        <span>{pageSummary(safeStockPage, stockTotalPages, filteredStock.length)}</span>
+                        <CompactPager page={safeStockPage} totalPages={stockTotalPages} onPageChange={setStockPage} />
                     </div>
                 </section>
             )}
@@ -481,14 +518,14 @@ export default function AdminKho() {
                     </div>
 
                     <div className="kho-filter">
-                        <input value={phieuKeyword} onChange={(e) => setPhieuKeyword(e.target.value)} placeholder="Tìm mã phiếu, nhà cung cấp, lý do..." />
-                        <select value={phieuType} onChange={(e) => setPhieuType(e.target.value)}>
+                        <input value={phieuKeyword} onChange={(e) => { setPhieuKeyword(e.target.value); setPhieuPage(1); }} placeholder="Tìm mã phiếu, nhà cung cấp, lý do..." />
+                        <select value={phieuType} onChange={(e) => { setPhieuType(e.target.value); setPhieuPage(1); }}>
                             <option value="">Tất cả loại phiếu</option>
                             <option value="NHAP">Phiếu nhập</option>
                             <option value="XUAT">Phiếu xuất</option>
                             <option value="DIEU_CHINH">Điều chỉnh</option>
                         </select>
-                        <button onClick={() => { setPhieuKeyword(""); setPhieuType(""); }}>Đặt lại</button>
+                        <button onClick={() => { setPhieuKeyword(""); setPhieuType(""); setPhieuPage(1); }}>Đặt lại</button>
                     </div>
                     <div className="kho-table-wrap">
                         <table className="kho-table">
@@ -507,7 +544,7 @@ export default function AdminKho() {
                             <tbody>
                             {filteredPhieu.length === 0 ? (
                                 <tr><td colSpan="8" className="kho-empty">Không tìm thấy phiếu phù hợp.</td></tr>
-                            ) : filteredPhieu.map((item) => (
+                            ) : pagedPhieu.map((item) => (
                                 <tr key={item.id}>
                                     <td><strong>{item.maPhieu}</strong></td>
                                     <td><span className={`type-badge ${item.loaiPhieu.toLowerCase()}`}>{item.loaiPhieu}</span></td>
@@ -521,6 +558,10 @@ export default function AdminKho() {
                             ))}
                             </tbody>
                         </table>
+                    </div>
+                    <div className="kho-pagination">
+                        <span>{pageSummary(safePhieuPage, phieuTotalPages, filteredPhieu.length)}</span>
+                        <CompactPager page={safePhieuPage} totalPages={phieuTotalPages} onPageChange={setPhieuPage} />
                     </div>
                 </section>
             )}
@@ -551,7 +592,7 @@ export default function AdminKho() {
                             <tbody>
                             {bienDong.length === 0 ? (
                                 <tr><td colSpan="8" className="kho-empty">Chưa có biến động.</td></tr>
-                            ) : bienDong.map((item) => (
+                            ) : pagedMovements.map((item) => (
                                 <tr key={item.id}>
                                     <td>{dateTime(item.ngayTao)}</td>
                                     <td><span className={`type-badge ${item.loaiBienDong.toLowerCase()}`}>{item.loaiBienDong}</span></td>
@@ -567,6 +608,10 @@ export default function AdminKho() {
                             ))}
                             </tbody>
                         </table>
+                    </div>
+                    <div className="kho-pagination">
+                        <span>{pageSummary(safeMovementPage, movementTotalPages, bienDong.length)}</span>
+                        <CompactPager page={safeMovementPage} totalPages={movementTotalPages} onPageChange={setMovementPage} />
                     </div>
                 </section>
             )}
@@ -596,7 +641,7 @@ export default function AdminKho() {
                             <tbody>
                             {nccs.length === 0 ? (
                                 <tr><td colSpan="6" className="kho-empty">Chưa có nhà cung cấp.</td></tr>
-                            ) : nccs.map((ncc) => (
+                            ) : pagedSuppliers.map((ncc) => (
                                 <tr key={ncc.id}>
                                     <td><strong>{ncc.maNcc}</strong></td>
                                     <td>{ncc.tenNcc}</td>
@@ -608,6 +653,10 @@ export default function AdminKho() {
                             ))}
                             </tbody>
                         </table>
+                    </div>
+                    <div className="kho-pagination">
+                        <span>{pageSummary(safeSupplierPage, supplierTotalPages, nccs.length)}</span>
+                        <CompactPager page={safeSupplierPage} totalPages={supplierTotalPages} onPageChange={setSupplierPage} />
                     </div>
                 </section>
             )}

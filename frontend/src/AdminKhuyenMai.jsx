@@ -4,7 +4,6 @@ import "./AdminKhuyenMai.css";
 
 const API = "http://localhost:8080/api";
 const CACHE_KEY = "admin_khuyen_mai_cache";
-const CACHE_TTL = 60 * 1000;
 
 const EMPTY_FORM = {
     tenChuongTrinh: "",
@@ -84,7 +83,6 @@ function readCache() {
         const raw = sessionStorage.getItem(CACHE_KEY);
         if (!raw) return null;
         const parsed = JSON.parse(raw);
-        if (Date.now() - parsed.time > CACHE_TTL) return null;
         return parsed.data;
     } catch { return null; }
 }
@@ -111,9 +109,9 @@ export default function AdminKhuyenMai() {
     const [saving, setSaving] = useState(false);
     const [formError, setFormError] = useState("");
 
-    const [sanPhamList, setSanPhamList] = useState([]);
+    const [sanPhamList, setSanPhamList] = useState(() => { try { return JSON.parse(sessionStorage.getItem("fshop:promo:products") || "[]"); } catch { return []; } });
     const [activeSanPhamIds, setActiveSanPhamIds] = useState([]);
-    const [bienTheTheoSanPham, setBienTheTheoSanPham] = useState({});
+    const [bienTheTheoSanPham, setBienTheTheoSanPham] = useState(() => { try { return JSON.parse(sessionStorage.getItem("fshop:promo:variants") || "{}"); } catch { return {}; } });
     const [selectedBienTheIds, setSelectedBienTheIds] = useState([]);
 
     // Tìm kiếm / lọc sản phẩm trong trang thêm - sửa
@@ -181,50 +179,23 @@ export default function AdminKhuyenMai() {
     };
 
     useEffect(() => {
-        fetch(`${API}/san-pham`).then((r) => (r.ok ? r.json() : [])).then((d) => setSanPhamList(Array.isArray(d) ? d : [])).catch(() => setSanPhamList([]));
-    }, []);
-
-    useEffect(() => {
-        if (activeSanPhamIds.length === 0) {
-            if (Object.keys(bienTheTheoSanPham).length > 0) {
-                setBienTheTheoSanPham({});
-            }
-            return;
-        }
-
         let cancelled = false;
-
-        const fetchVariants = async () => {
-            const missingIds = activeSanPhamIds.filter(
-                (id) => !bienTheTheoSanPham[id]
-            );
-
-            if (missingIds.length === 0) return;
-
-            const results = {};
-
-            await Promise.all(
-                missingIds.map(async (id) => {
-                    try {
-                        const res = await fetch(`${API}/san-pham-chi-tiet/san-pham/${id}`);
-                        results[id] = res.ok ? await res.json() : [];
-                    } catch {
-                        results[id] = [];
-                    }
-                })
-            );
-
-            if (!cancelled) {
-                setBienTheTheoSanPham((prev) => ({ ...prev, ...results }));
-            }
+        const loadProductsAndVariants = async () => {
+            try {
+                const res = await fetch(`${API}/san-pham/kem-bien-the`, { cache: "no-store" });
+                if (!res.ok) throw new Error("Không tải được sản phẩm áp dụng khuyến mãi");
+                const data = await res.json();
+                if (cancelled) return;
+                const products = Array.isArray(data) ? data : [];
+                const variants = {};
+                products.forEach((product) => { variants[String(product.id)] = Array.isArray(product.chiTiets) ? product.chiTiets : []; });
+                setSanPhamList(products); setBienTheTheoSanPham(variants);
+                try { sessionStorage.setItem("fshop:promo:products", JSON.stringify(products)); sessionStorage.setItem("fshop:promo:variants", JSON.stringify(variants)); } catch { /* optional */ }
+            } catch (error) { console.warn("Không thể đồng bộ danh sách sản phẩm khuyến mãi:", error); }
         };
-
-        void fetchVariants();
-
-        return () => {
-            cancelled = true;
-        };
-    }, [activeSanPhamIds, bienTheTheoSanPham]);
+        void loadProductsAndVariants();
+        return () => { cancelled = true; };
+    }, []);
 
     useEffect(() => { void loadDanhSach(); }, []);
 
@@ -233,7 +204,6 @@ export default function AdminKhuyenMai() {
         setForm(EMPTY_FORM);
         setActiveSanPhamIds([]);
         setSelectedBienTheIds([]);
-        setBienTheTheoSanPham({});
         setFormError("");
         resetProductFilters();
         setView("form");
@@ -257,7 +227,6 @@ export default function AdminKhuyenMai() {
 
         const uniqueSpIds = [...new Set((v.bienThes || []).map(x => String(x.sanPhamId)))];
         setActiveSanPhamIds(uniqueSpIds);
-        setBienTheTheoSanPham({});
 
         setFormError("");
         resetProductFilters();
@@ -278,7 +247,6 @@ export default function AdminKhuyenMai() {
         setForm(EMPTY_FORM);
         setActiveSanPhamIds([]);
         setSelectedBienTheIds([]);
-        setBienTheTheoSanPham({});
         setFormError("");
     };
 

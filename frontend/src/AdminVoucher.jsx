@@ -3,7 +3,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 const API = "http://localhost:8080/api";
 const CACHE_KEY = "admin_voucher_cache";
-const CACHE_TTL = 60 * 1000;
 
 // Hạng khách hàng (mặc định; sẽ được thay bằng dữ liệu từ backend /hang-khach-hang/cac-hang)
 const HANG_MAC_DINH = [
@@ -124,7 +123,6 @@ function readCache() {
         const raw = sessionStorage.getItem(CACHE_KEY);
         if (!raw) return null;
         const parsed = JSON.parse(raw);
-        if (Date.now() - parsed.time > CACHE_TTL) return null;
         return parsed.data;
     } catch { return null; }
 }

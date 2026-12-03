@@ -14,7 +14,6 @@ export function anhUrl(path) {
 const ANH_TRONG = "data:image/svg+xml;utf8," + encodeURIComponent(
     '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" rx="8" fill="#f1f1f4"/><text x="32" y="37" font-size="11" text-anchor="middle" fill="#9a9aa3" font-family="sans-serif">No image</text></svg>'
 );
-const CACHE_TTL = 60 * 1000;
 const PAGE_SIZE = 5;
 
 export function isActive(trangThai) {
@@ -84,7 +83,6 @@ function makeCache(key) {
                 const raw = sessionStorage.getItem(key);
                 if (!raw) return null;
                 const parsed = JSON.parse(raw);
-                if (Date.now() - parsed.time > CACHE_TTL) return null;
                 return parsed.data;
             } catch {
                 return null;
@@ -200,32 +198,24 @@ export default function CatalogCrud({ config }) {
 
             const timeoutId = setTimeout(() => controller.abort(), 12000);
 
-            const [listRes, statRes] = await Promise.all([
-                fetch(`${API}/${endpoint}`, { signal: controller.signal }),
-                fetch(`${API}/${endpoint}/thong-ke`, { signal: controller.signal }).catch(
-                    () => null
-                ),
-            ]);
-
-            clearTimeout(timeoutId);
+            const listRes = await fetch(`${API}/${endpoint}`, { signal: controller.signal });
             if (!mountedRef.current) return;
-
             if (!listRes.ok) {
                 throw new Error(await docLoi(listRes, `Lỗi ${listRes.status}: Không tải được dữ liệu`));
             }
-
             const data = await listRes.json();
             if (!mountedRef.current) return;
-
             const list = Array.isArray(data) ? data : [];
             setDanhSach(list);
             cache.write(list);
             setError("");
+            clearTimeout(timeoutId);
 
-            if (statRes && statRes.ok) {
-                const stat = await statRes.json();
-                if (mountedRef.current) setThongKe(stat || {});
-            }
+            // Thống kê là dữ liệu phụ, không chặn việc hiển thị danh sách.
+            fetch(`${API}/${endpoint}/thong-ke`, { signal: controller.signal })
+                .then(async (response) => response.ok ? response.json() : null)
+                .then((stat) => { if (mountedRef.current && stat) setThongKe(stat); })
+                .catch(() => {});
         } catch (err) {
             if (err.name === "AbortError" || !mountedRef.current) return;
 

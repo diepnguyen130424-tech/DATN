@@ -1,18 +1,25 @@
-import {useEffect, useMemo, useState} from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import "./EmployeeDashboard.css";
-import EmployeeChat from "./EmployeeChat";
-import { BanHangTaiQuayContent } from "./AdminDashboard";
-import Returns from "./Returns";
-import AdminProducts from "./AdminProducts";
-import AdminKho from "./AdminKho";
-import AdminVoucher from "./AdminVoucher";
-import AdminKhuyenMai from "./AdminKhuyenMai";
-import AdminDanhMuc from "./AdminDanhMuc";
-import AdminThuongHieu from "./AdminThuongHieu";
-import AdminKichCo from "./AdminKichCo";
-import AdminMauSac from "./AdminMauSac";
-import AdminSettings from "./AdminSettings";
-import { DashboardContent, ThanhToanContent, CustomerContent, EmployeeContent } from "./AdminDashboard";
+
+// Chỉ tải mã của trang khi nhân viên mở trang đó.
+const EmployeeChat = lazy(() => import("./EmployeeChat"));
+const Returns = lazy(() => import("./Returns"));
+const AdminProducts = lazy(() => import("./AdminProducts"));
+const AdminKho = lazy(() => import("./AdminKho"));
+const AdminVoucher = lazy(() => import("./AdminVoucher"));
+const AdminKhuyenMai = lazy(() => import("./AdminKhuyenMai"));
+const AdminDanhMuc = lazy(() => import("./AdminDanhMuc"));
+const AdminThuongHieu = lazy(() => import("./AdminThuongHieu"));
+const AdminKichCo = lazy(() => import("./AdminKichCo"));
+const AdminMauSac = lazy(() => import("./AdminMauSac"));
+const AdminSettings = lazy(() => import("./AdminSettings"));
+
+const DashboardContent = lazy(() => import("./AdminDashboard").then((m) => ({ default: m.DashboardContent })));
+const ThanhToanContent = lazy(() => import("./AdminDashboard").then((m) => ({ default: m.ThanhToanContent })));
+const CustomerContent = lazy(() => import("./AdminDashboard").then((m) => ({ default: m.CustomerContent })));
+const EmployeeContent = lazy(() => import("./AdminDashboard").then((m) => ({ default: m.EmployeeContent })));
+const BanHangTaiQuayContent = lazy(() => import("./AdminDashboard").then((m) => ({ default: m.BanHangTaiQuayContent })));
+
 import {
     CompactPager,
     DateRangeFilter,
@@ -27,6 +34,38 @@ import {
 } from "./HoaDonShared.jsx";
 
 const API = "http://localhost:8080/api";
+const EMPLOYEE_CACHE_TTL = 30 * 60 * 1000;
+
+function readEmployeeCache(key) {
+    try {
+        const raw = localStorage.getItem(`fshop:employee:${key}`);
+        if (!raw) return null;
+        const entry = JSON.parse(raw);
+        if (!entry || (entry.time && Date.now() - entry.time > EMPLOYEE_CACHE_TTL)) return null;
+        return entry.data ?? null;
+    } catch {
+        return null;
+    }
+}
+
+function writeEmployeeCache(key, data) {
+    try {
+        localStorage.setItem(
+            `fshop:employee:${key}`,
+            JSON.stringify({ time: Date.now(), data })
+        );
+    } catch (error) {
+        console.warn("Không thể lưu cache nhân viên:", error);
+    }
+}
+
+function sortEmployeeOrders(data) {
+    return (Array.isArray(data) ? [...data] : []).sort(
+        (a, b) =>
+            new Date(b.ngayLap || b.ngayCapNhat || 0) -
+            new Date(a.ngayLap || a.ngayCapNhat || 0)
+    );
+}
 const PAGINATION_PAGE_SIZE = 5;
 const MENU = [
     {id: "dashboard", icon: "▦", label: "Tổng quan"},
@@ -626,86 +665,85 @@ export default function EmployeeDashboard({
                                               onBackToShop,
                                           }) {
     const [activeMenu, setActiveMenu] = useState("dashboard");
-    const [employees, setEmployees] = useState([]);
-    const [orders, setOrders] = useState([]);
-    const [loading, setLoading] = useState(true);
+    const [currentEmployee, setCurrentEmployee] = useState(() =>
+        taiKhoan?.id ? readEmployeeCache(`account:${taiKhoan.id}`) : null
+    );
+    const [orders, setOrders] = useState(() => readEmployeeCache("orders") || []);
+    const [ordersLoading, setOrdersLoading] = useState(false);
+    const [ordersLoaded, setOrdersLoaded] = useState(() => Array.isArray(readEmployeeCache("orders")));
     const [selectedOrder, setSelectedOrder] = useState(null);
     const [error, setError] = useState("");
     const [chatUnread, setChatUnread] = useState(0);
 
-    const currentEmployee = useMemo(() => {
-        const accountId = taiKhoan?.id;
-        return (
-            employees.find(
-                (item) =>
-                    Number(item?.taiKhoan?.id) === Number(accountId)
-            ) || null
-        );
-    }, [employees, taiKhoan]);
+    // Lấy đúng hồ sơ của tài khoản đang đăng nhập, không tải toàn bộ danh sách nhân viên.
+    useEffect(() => {
+        if (!taiKhoan?.id) return undefined;
+        let cancelled = false;
+        const cacheKey = `account:${taiKhoan.id}`;
 
-    const loadData = async (silent = false) => {
+        readJson(`${API}/nhan-vien/tai-khoan/${taiKhoan.id}`)
+            .then((data) => {
+                if (cancelled) return;
+                setCurrentEmployee(data || null);
+                writeEmployeeCache(cacheKey, data || null);
+            })
+            .catch((err) => {
+                console.warn("Không thể đồng bộ hồ sơ nhân viên:", err);
+                if (!cancelled && !readEmployeeCache(cacheKey)) {
+                    setError(err.message || "Không thể tải thông tin nhân viên.");
+                }
+            });
+
+        return () => {
+            cancelled = true;
+        };
+    }, [taiKhoan?.id]);
+
+    // Hóa đơn chỉ được tải khi mở trang Hóa đơn/Đơn online, không chặn màn hình đăng nhập.
+    const loadOrders = async (showLoading = false) => {
         try {
-            if (!silent) {
-                setLoading(true);
-                setError("");
-            }
-
-            const [employeeData, orderData] =
-                await Promise.all([
-                    readJson(`${API}/nhan-vien`),
-                    readJson(`${API}/hoa-don`),
-                ]);
-
-            setEmployees(Array.isArray(employeeData) ? employeeData : []);
-            setOrders(
-                (Array.isArray(orderData) ? orderData : []).sort(
-                    (a, b) =>
-                        new Date(b.ngayLap || b.ngayCapNhat || 0) -
-                        new Date(a.ngayLap || a.ngayCapNhat || 0)
-                )
-            );
+            if (showLoading) setOrdersLoading(true);
+            setError("");
+            const data = await readJson(`${API}/hoa-don`);
+            const sorted = sortEmployeeOrders(data);
+            setOrders(sorted);
+            setOrdersLoaded(true);
+            writeEmployeeCache("orders", sorted);
         } catch (err) {
-            console.error(err);
-            setError(err.message || "Không thể tải dữ liệu nhân viên.");
+            console.error("Lỗi tải hóa đơn nhân viên:", err);
+            if (!ordersLoaded) setError(err.message || "Không thể tải danh sách hóa đơn.");
         } finally {
-            setLoading(false);
+            if (showLoading) setOrdersLoading(false);
         }
     };
 
     useEffect(() => {
+        if (activeMenu !== "hoa-don" && activeMenu !== "don-online") return undefined;
         let cancelled = false;
 
-        const fetchInitialData = async () => {
+        const syncOrders = async () => {
             try {
-                const [employeeData, orderData] = await Promise.all([
-                    readJson(`${API}/nhan-vien`),
-                    readJson(`${API}/hoa-don`),
-                ]);
-
+                const data = await readJson(`${API}/hoa-don`);
                 if (cancelled) return;
-                setEmployees(Array.isArray(employeeData) ? employeeData : []);
-                setOrders(
-                    (Array.isArray(orderData) ? orderData : []).sort(
-                        (a, b) =>
-                            new Date(b.ngayLap || b.ngayCapNhat || 0) -
-                            new Date(a.ngayLap || a.ngayCapNhat || 0)
-                    )
-                );
+                const sorted = sortEmployeeOrders(data);
+                setOrders(sorted);
+                setOrdersLoaded(true);
+                writeEmployeeCache("orders", sorted);
+                setError("");
             } catch (err) {
                 if (!cancelled) {
-                    console.error(err);
-                    setError(err.message || "Không thể tải dữ liệu nhân viên.");
+                    console.warn("Không thể đồng bộ danh sách hóa đơn:", err);
+                    setError(err.message || "Không thể tải danh sách hóa đơn.");
                 }
-            } finally {
-                if (!cancelled) setLoading(false);
             }
         };
 
-        void fetchInitialData();
+        // Có cache thì render ngay; API chạy nền để lấy dữ liệu mới.
+        void syncOrders();
         return () => {
             cancelled = true;
         };
-    }, []);
+    }, [activeMenu]);
 
     // Đếm tin nhắn khách chưa đọc để hiện huy hiệu ở menu (khi không ở trang Phản hồi)
     useEffect(() => {
@@ -751,9 +789,11 @@ export default function EmployeeDashboard({
                 `${API}/hoa-don/${order.id}/trang-thai?${params.toString()}`,
                 {method: "PUT"}
             );
-            setOrders((old) =>
-                old.map((item) => (item.id === order.id ? updated : item))
-            );
+            setOrders((old) => {
+                const next = old.map((item) => (item.id === order.id ? updated : item));
+                writeEmployeeCache("orders", next);
+                return next;
+            });
             setSelectedOrder((current) =>
                 current && current.id === order.id ? updated : current
             );
@@ -762,9 +802,11 @@ export default function EmployeeDashboard({
         }
     };
     const onOrderChanged = (updated) => {
-        setOrders((old) =>
-            old.map((item) => (item.id === updated.id ? updated : item))
-        );
+        setOrders((old) => {
+            const next = old.map((item) => (item.id === updated.id ? updated : item));
+            writeEmployeeCache("orders", next);
+            return next;
+        });
         setSelectedOrder(updated);
     };
     const goTo = (menu) => {
@@ -844,75 +886,81 @@ export default function EmployeeDashboard({
                     {error && (
                         <div className="employee-error">
                             {error}
-                            <button type="button" onClick={() => loadData()}>Thử lại</button>
+                            <button type="button" onClick={() => loadOrders(true)}>Thử lại</button>
                         </div>
                     )}
 
-                    {loading ? (
-                        <div className="employee-loading">Đang tải dữ liệu...</div>
-                    ) : (
-                        <>
-                            {activeMenu === "dashboard" && (
-                                <DashboardContent
-                                    eyebrow="FSHOP NHÂN VIÊN"
-                                    onViewAll={() => goTo("hoa-don")}
-                                />
-                            )}
+                    <Suspense fallback={<div className="employee-loading">Đang mở trang...</div>}>
+                        {activeMenu === "dashboard" && (
+                            <DashboardContent
+                                eyebrow="FSHOP NHÂN VIÊN"
+                                onViewAll={() => goTo("hoa-don")}
+                            />
+                        )}
 
-                            {activeMenu === "ban-hang" && (
-                                <BanHangTaiQuayContent
-                                    taiKhoan={taiKhoan}
-                                    nhanVienId={currentEmployee?.id || null}
-                                />
-                            )}
+                        {activeMenu === "ban-hang" && (
+                            <BanHangTaiQuayContent
+                                taiKhoan={taiKhoan}
+                                nhanVienId={currentEmployee?.id || null}
+                            />
+                        )}
 
-                            {activeMenu === "don-online" && (
+                        {activeMenu === "don-online" && (
+                            ordersLoaded || orders.length > 0 ? (
                                 <OnlineOrders
                                     orders={orders}
                                     onUpdateOrder={updateOrderStatus}
                                     onOpenDetail={setSelectedOrder}
                                 />
-                            )}
+                            ) : (
+                                <div className="employee-loading">
+                                    {ordersLoading ? "Đang tải đơn online..." : "Đang tải đơn online..."}
+                                </div>
+                            )
+                        )}
 
-                            {activeMenu === "hoa-don" && (
+                        {activeMenu === "hoa-don" && (
+                            ordersLoaded || orders.length > 0 ? (
                                 <HoaDonPage
                                     orders={orders}
                                     onOpenDetail={setSelectedOrder}
-                                    onRefresh={() => loadData()}
-                                    refreshing={loading}
+                                    onRefresh={() => loadOrders(true)}
+                                    refreshing={ordersLoading}
                                 />
-                            )}
+                            ) : (
+                                <div className="employee-loading">Đang tải hóa đơn...</div>
+                            )
+                        )}
 
-                            {activeMenu === "tra-hang" && (
-                                <Returns
-                                    mode="counter"
-                                    taiKhoan={taiKhoan}
-                                    onBack={() => goTo("hoa-don")}
-                                />
-                            )}
+                        {activeMenu === "tra-hang" && (
+                            <Returns
+                                mode="counter"
+                                taiKhoan={taiKhoan}
+                                onBack={() => goTo("hoa-don")}
+                            />
+                        )}
 
-                            {activeMenu === "khach-hang" && <CustomerContent />}
+                        {activeMenu === "khach-hang" && <CustomerContent />}
 
-                            {activeMenu === "phan-hoi" && (
-                                <EmployeeChat
-                                    nhanVienId={currentEmployee?.id}
-                                    onUnreadChange={setChatUnread}
-                                />
-                            )}
+                        {activeMenu === "phan-hoi" && (
+                            <EmployeeChat
+                                nhanVienId={currentEmployee?.id}
+                                onUnreadChange={setChatUnread}
+                            />
+                        )}
 
-                            {activeMenu === "san-pham" && <AdminProducts />}
-                            {activeMenu === "kho" && <AdminKho />}
-                            {activeMenu === "danh-muc" && <AdminDanhMuc />}
-                            {activeMenu === "thuong-hieu" && <AdminThuongHieu />}
-                            {activeMenu === "kich-co" && <AdminKichCo />}
-                            {activeMenu === "mau-sac" && <AdminMauSac />}
-                            {activeMenu === "voucher" && <AdminVoucher />}
-                            {activeMenu === "khuyen-mai" && <AdminKhuyenMai />}
-                            {activeMenu === "thanh-toan" && <ThanhToanContent taiKhoan={taiKhoan} />}
-                            {activeMenu === "nhan-vien" && <EmployeeContent />}
-                            {activeMenu === "cai-dat" && <AdminSettings /> }
-                        </>
-                    )}
+                        {activeMenu === "san-pham" && <AdminProducts />}
+                        {activeMenu === "kho" && <AdminKho />}
+                        {activeMenu === "danh-muc" && <AdminDanhMuc />}
+                        {activeMenu === "thuong-hieu" && <AdminThuongHieu />}
+                        {activeMenu === "kich-co" && <AdminKichCo />}
+                        {activeMenu === "mau-sac" && <AdminMauSac />}
+                        {activeMenu === "voucher" && <AdminVoucher />}
+                        {activeMenu === "khuyen-mai" && <AdminKhuyenMai />}
+                        {activeMenu === "thanh-toan" && <ThanhToanContent taiKhoan={taiKhoan} />}
+                        {activeMenu === "nhan-vien" && <EmployeeContent />}
+                        {activeMenu === "cai-dat" && <AdminSettings />}
+                    </Suspense>
                 </div>
             </main>
 
