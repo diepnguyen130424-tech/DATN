@@ -47,6 +47,42 @@ const MOC_SAP_HET_HAN_MS = [24 * 60 * 60 * 1000, 30 * 60 * 1000]; // còn 24 gi�
 const SO_GOI_Y_TOI_DA = 3; // chỉ gợi ý tối đa 3 voucher giảm nhiều nhất; phần còn lại nằm trong "Voucher của tôi"
 const nhanMoc = (ms) => (ms >= 3600000 ? `${Math.round(ms / 3600000)} giờ` : `${Math.round(ms / 60000)} phút`);
 const HETHAN_LAM_MOI_MS = 15000;            // 15 giây lấy lại danh sách voucher / khuyến mãi đang chạy để theo dõi hạn
+// Các mốc nhắc "SẮP DIỄN RA" (trước giờ bắt đầu), xếp từ XA đến GẦN (mỗi mốc báo 1 lần). Thêm / bớt / đổi số tùy ý.
+const MOC_SAP_DIEN_RA_MS = [24 * 60 * 60 * 1000, 30 * 60 * 1000]; // còn 24 giờ, rồi còn 30 phút
+const THONGBAO_TRUNG_MS = 30000;            // cùng 1 voucher/khuyến mãi + cùng trạng thái trong 30 giây = trùng, chỉ giữ 1 thông báo
+const nhanConLai = (ms) => (ms >= 3600000 ? `${Math.round(ms / 3600000)} giờ` : ms >= 60000 ? `${Math.round(ms / 60000)} phút` : "dưới 1 phút");
+// Ngày chỉ có "YYYY-MM-DD" thì tính từ 00:00 giờ địa phương (new Date("YYYY-MM-DD") mặc định là 00:00 UTC -> lệch 7 tiếng)
+function layMocThoiGian(s) {
+    if (!s) return NaN;
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s).trim());
+    if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 0, 0, 0, 0).getTime();
+    return new Date(s).getTime();
+}
+function dinhDangMocThoiGian(s) {
+    const t = layMocThoiGian(s);
+    if (Number.isNaN(t)) return "";
+    return /^\d{4}-\d{2}-\d{2}$/.test(String(s).trim()) ? new Date(t).toLocaleDateString("vi-VN") : new Date(t).toLocaleString("vi-VN");
+}
+/* Thêm thông báo mới vào kho (localStorage) và state, BỎ TRÙNG.
+   Trả về danh sách thông báo thật sự được thêm (để hiện toast đúng số lượng).
+   Trùng = thông báo gần nhất của cùng đối tượng (doiTuong) có cùng kind và mới tạo < THONGBAO_TRUNG_MS. */
+function themThongBaoKhongTrung(notiKey, moi, setDanhSach) {
+    let hienCo = [];
+    try { const raw = localStorage.getItem(notiKey); hienCo = raw ? JSON.parse(raw) : []; } catch { hienCo = []; }
+    if (!Array.isArray(hienCo)) hienCo = [];
+    const bay = Date.now();
+    const that = [];
+    moi.forEach((n) => {
+        const gan = [...that, ...hienCo].find((o) => n.doiTuong && o.doiTuong === n.doiTuong);
+        const trung = gan && gan.kind === n.kind && Math.abs(bay - new Date(gan.thoiGian).getTime()) < THONGBAO_TRUNG_MS;
+        if (!trung) that.push(n);
+    });
+    if (that.length === 0) return [];
+    const next = [...that, ...hienCo].slice(0, VOUCHER_NOTI_MAX);
+    try { localStorage.setItem(notiKey, JSON.stringify(next)); } catch { /* bỏ qua */ }
+    setDanhSach(next);
+    return that;
+}
 
 /* ====== CẬP NHẬT VOUCHER GẦN NHƯ TỨC THÌ ======
    Backend đẩy sự kiện SSE (/ma-giam-gia/stream) mỗi khi admin thêm / sửa / bật / tắt / xóa voucher
@@ -664,6 +700,7 @@ function AppInner() {
         };
         const tao = (kind, id, v) => ({
             id: `${kind}-${id}-${Date.now()}`,
+            doiTuong: `VC|${id}`,
             kind,
             ma: v?.ma || "",
             ten: v?.ten || "",
@@ -673,8 +710,11 @@ function AppInner() {
 
         setThongBaoVoucher(docJson(notiKey, []));
         let huy = false;
+        // Chống chạy chồng: SSE + polling + focus có thể gọi cùng lúc -> cùng đọc "ảnh chụp cũ" rồi cùng báo => thông báo 2 lần.
+        let dangChay = false;
+        let canChayLai = false;
 
-        const kiemTra = async () => {
+        const kiemTraMotLan = async () => {
             try {
                 const res = await fetch(`${API}/ma-giam-gia/dang-hoat-dong`, { cache: "no-store" });
                 if (!res.ok || huy) return;
@@ -706,19 +746,27 @@ function AppInner() {
                 ghiJson(snapKey, snapMoi);
                 if (moi.length === 0 || huy) return;
 
-                setThongBaoVoucher((prev) => {
-                    const next = [...moi, ...prev].slice(0, VOUCHER_NOTI_MAX);
-                    ghiJson(notiKey, next);
-                    return next;
-                });
+                const moiThat = themThongBaoKhongTrung(notiKey, moi, setThongBaoVoucher);
+                if (moiThat.length === 0) return;
 
-                const dau = moi[0];
+                const dau = moiThat[0];
                 const noiDung = dau.kind === "ON"
                     ? `🎁 Voucher ${dau.ma} đang hoạt động`
                     : `⛔ Voucher ${dau.ma} đã ngưng hoạt động`;
-                showToast(moi.length > 1 ? `${noiDung} (+${moi.length - 1} thông báo khác)` : noiDung);
+                showToast(moiThat.length > 1 ? `${noiDung} (+${moiThat.length - 1} thông báo khác)` : noiDung);
             } catch (e) {
                 console.warn("Không kiểm tra được voucher:", e);
+            }
+        };
+
+        // Mỗi lúc chỉ 1 lượt kiểm tra; nếu có yêu cầu mới trong lúc đang chạy thì chạy lại 1 lần sau khi xong
+        const kiemTra = async () => {
+            if (dangChay) { canChayLai = true; return; }
+            dangChay = true;
+            try { await kiemTraMotLan(); }
+            finally {
+                dangChay = false;
+                if (canChayLai && !huy) { canChayLai = false; kiemTra(); }
             }
         };
 
@@ -755,6 +803,7 @@ function AppInner() {
         };
         const tao = (kind, id, km) => ({
             id: `KM-${kind}-${id}-${Date.now()}`,
+            doiTuong: `KM|${id}`,
             loai: "KM",
             kind,
             ma: "",
@@ -765,7 +814,9 @@ function AppInner() {
         });
 
         let huy = false;
-        const kiemTra = async () => {
+        let dangChay = false;   // chống chạy chồng (xem giải thích ở phần voucher)
+        let canChayLai = false;
+        const kiemTraMotLan = async () => {
             try {
                 const res = await fetch(`${API}/chuong-trinh-giam-gia/dang-hoat-dong`, { cache: "no-store" });
                 if (!res.ok || huy) return;
@@ -802,19 +853,26 @@ function AppInner() {
                 if (coThayDoi) taiKhuyenMaiActive(); // cập nhật giá hiển thị ngay
                 if (moi.length === 0 || huy) return;
 
-                setThongBaoVoucher((prev) => {
-                    const next = [...moi, ...prev].slice(0, VOUCHER_NOTI_MAX);
-                    ghiJson(notiKey, next);
-                    return next;
-                });
+                const moiThat = themThongBaoKhongTrung(notiKey, moi, setThongBaoVoucher);
+                if (moiThat.length === 0) return;
 
-                const dau = moi[0];
+                const dau = moiThat[0];
                 const noiDung = dau.kind === "ON"
                     ? `🔥 Khuyến mãi "${dau.ten}" đang diễn ra`
                     : `⛔ Khuyến mãi "${dau.ten}" đã ngưng`;
-                showToast(moi.length > 1 ? `${noiDung} (+${moi.length - 1} thông báo khác)` : noiDung);
+                showToast(moiThat.length > 1 ? `${noiDung} (+${moiThat.length - 1} thông báo khác)` : noiDung);
             } catch (e) {
                 console.warn("Không kiểm tra được khuyến mãi:", e);
+            }
+        };
+
+        const kiemTra = async () => {
+            if (dangChay) { canChayLai = true; return; }
+            dangChay = true;
+            try { await kiemTraMotLan(); }
+            finally {
+                dangChay = false;
+                if (canChayLai && !huy) { canChayLai = false; kiemTra(); }
             }
         };
 
@@ -967,6 +1025,147 @@ function AppInner() {
         };
 
         danhGia();
+        lamMoi();
+        const timerDem = setInterval(danhGia, 1000);
+        const timerLamMoi = setInterval(() => { if (document.visibilityState === "visible") lamMoi(); }, HETHAN_LAM_MOI_MS);
+        const khiHienLai = () => { if (document.visibilityState === "visible") lamMoi(); };
+        document.addEventListener("visibilitychange", khiHienLai);
+        window.addEventListener("focus", lamMoi);
+        return () => {
+            huy = true;
+            clearInterval(timerDem);
+            clearInterval(timerLamMoi);
+            document.removeEventListener("visibilitychange", khiHienLai);
+            window.removeEventListener("focus", lamMoi);
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [laKhachHang, uidThongBao]);
+
+    /* ====== THÔNG BÁO SẮP DIỄN RA (VOUCHER + KHUYẾN MÃI) ======
+       - Lấy danh sách voucher / khuyến mãi CHƯA tới ngày bắt đầu (còn bật, chưa hết hạn / hết lượt).
+       - Chạm từng mốc trong MOC_SAP_DIEN_RA_MS (24 giờ, 30 phút) trước giờ bắt đầu -> báo "sắp diễn ra"
+         (mỗi mốc 1 lần cho mỗi ngày bắt đầu; vào muộn thì chỉ báo mốc gần nhất, không báo dồn).
+       - Đến giờ bắt đầu thì thông báo "đang hoạt động / đang diễn ra" có sẵn ở trên sẽ tự báo tiếp.
+       - Admin tắt hoặc đổi ngày bắt đầu -> mục đó bị bỏ / tính lại theo ngày mới.
+       Việc đếm giờ làm tại máy khách; chỉ lấy lại danh sách mỗi HETHAN_LAM_MOI_MS. */
+    useEffect(() => {
+        if (!laKhachHang || !uidThongBao) return undefined;
+        const baoKey = `fshop:sapdienra-dabao:${uidThongBao}`;
+        const notiKey = `fshop:voucher-noti:${uidThongBao}`;
+        const docJson = (key, macDinh) => {
+            try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : macDinh; }
+            catch { return macDinh; }
+        };
+        const ghiJson = (key, value) => {
+            try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* bỏ qua */ }
+        };
+        const tenMuc = (km) => (String(km?.loaiGiam).toUpperCase() === "PHAN_TRAM"
+            ? `${km.giaTriGiam}%` : formatGia(km?.giaTriGiam));
+        const tao = (k, it, conLai) => ({
+            id: `SOON-${k}-${Date.now()}`,
+            doiTuong: it.loai === "KM" ? `KM|${k.split("-")[1]}` : `VC|${k.split("-")[1]}`,
+            loai: it.loai,
+            kind: "SOON",
+            ma: it.ma || "",
+            ten: it.ten || "",
+            muc: it.muc || "",
+            batDau: it.ngayBatDau,
+            mocLabel: nhanConLai(conLai),
+            thoiGian: new Date().toISOString(),
+            daDoc: false,
+        });
+
+        let huy = false;
+        let theoDoi = {}; // { "VC-3": { loai, ngayBatDau, ma, ten } , "KM-5": {...} }
+
+        const danhGia = () => {
+            if (huy) return;
+            const nowMs = Date.now();
+            const daBao = docJson(baoKey, {});
+            const moi = [];
+            let doiDaBao = false;
+
+            Object.keys(theoDoi).forEach((k) => {
+                const it = theoDoi[k];
+                const batDau = layMocThoiGian(it?.ngayBatDau);
+                if (Number.isNaN(batDau)) { delete theoDoi[k]; return; }
+                const conLai = batDau - nowMs;
+                if (conLai <= 0) { delete theoDoi[k]; return; } // đã bắt đầu -> thông báo "đang hoạt động" lo phần còn lại
+
+                const daChamMoc = MOC_SAP_DIEN_RA_MS.filter((t) => conLai <= t);
+                if (daChamMoc.length === 0) return;
+                const khoaMoc = (t) => `SOON|${k}|${it.ngayBatDau}|${t}`;
+                const gapNhat = Math.min(...daChamMoc);
+                const chuaBao = !daBao[khoaMoc(gapNhat)];
+                daChamMoc.forEach((t) => {
+                    if (!daBao[khoaMoc(t)]) { daBao[khoaMoc(t)] = nowMs; doiDaBao = true; }
+                });
+                if (chuaBao) moi.push(tao(k, it, conLai));
+            });
+
+            if (doiDaBao) {
+                const keys = Object.keys(daBao);
+                if (keys.length > 300) keys.sort((a, b) => daBao[a] - daBao[b]).slice(0, keys.length - 300).forEach((k) => delete daBao[k]);
+                ghiJson(baoKey, daBao);
+            }
+            if (moi.length === 0) return;
+
+            const moiThat = themThongBaoKhongTrung(notiKey, moi, setThongBaoVoucher);
+            if (moiThat.length === 0) return;
+
+            const dau = moiThat[0];
+            const ten = dau.loai === "KM" ? `Khuyến mãi "${dau.ten}"` : `Voucher ${dau.ma}`;
+            const noiDung = `📅 ${ten} sắp diễn ra (còn ${dau.mocLabel})`;
+            showToast(moiThat.length > 1 ? `${noiDung} (+${moiThat.length - 1} thông báo khác)` : noiDung);
+        };
+
+        // Lấy toàn bộ danh sách rồi lọc ra những mục "chưa bắt đầu" nhưng vẫn hợp lệ
+        const lamMoi = async () => {
+            try {
+                const [rv, rk] = await Promise.all([
+                    fetch(`${API}/ma-giam-gia`, { cache: "no-store" }).catch(() => null),
+                    fetch(`${API}/chuong-trinh-giam-gia`, { cache: "no-store" }).catch(() => null),
+                ]);
+                const dsVoucher = rv && rv.ok ? await rv.json().catch(() => null) : null;
+                const dsKm = rk && rk.ok ? await rk.json().catch(() => null) : null;
+                if (huy) return;
+
+                const nowMs = Date.now();
+                const moiTheoDoi = {};
+                const gom = (loai, ds, hopLe, lay) => {
+                    if (!Array.isArray(ds)) { // lỗi mạng: giữ nguyên các mục cũ của loại này, lần sau thử lại
+                        Object.keys(theoDoi).forEach((k) => { if (k.startsWith(`${loai}-`)) moiTheoDoi[k] = theoDoi[k]; });
+                        return;
+                    }
+                    ds.forEach((x) => {
+                        if (!x?.ngayBatDau || !hopLe(x)) return;
+                        const batDau = layMocThoiGian(x.ngayBatDau);
+                        if (Number.isNaN(batDau) || batDau <= nowMs) return; // đã bắt đầu rồi -> không phải "sắp diễn ra"
+                        moiTheoDoi[`${loai}-${x.id}`] = { loai, ngayBatDau: x.ngayBatDau, ...lay(x) };
+                    });
+                };
+                const chuaHetHan = (x) => {
+                    if (!x.ngayKetThuc) return true;
+                    const kt = layMocThoiGian(x.ngayKetThuc);
+                    return Number.isNaN(kt) || nowMs <= kt;
+                };
+                gom("VC", dsVoucher,
+                    (v) => String(v.trangThai || "").toUpperCase() === "HOAT_DONG"
+                        && chuaHetHan(v)
+                        && !(v.soLuong != null && Number(v.soLuongDaDung || 0) >= Number(v.soLuong)),
+                    (v) => ({ ma: v.maVoucher, ten: v.tenVoucher }));
+                gom("KM", dsKm,
+                    (km) => !["NGUNG_HOAT_DONG", "HET_HAN"].includes(String(km.trangThai || "").toUpperCase())
+                        && chuaHetHan(km)
+                        && Number(km.giaTriGiam) > 0,
+                    (km) => ({ ten: km.tenChuongTrinh, muc: tenMuc(km) }));
+                theoDoi = moiTheoDoi;
+                danhGia();
+            } catch (e) {
+                console.warn("Không cập nhật được danh sách sắp diễn ra:", e);
+            }
+        };
+
         lamMoi();
         const timerDem = setInterval(danhGia, 1000);
         const timerLamMoi = setInterval(() => { if (document.visibilityState === "visible") lamMoi(); }, HETHAN_LAM_MOI_MS);
@@ -1340,20 +1539,22 @@ function ThongBaoVoucher({ list = [], onRead, onClear }) {
                         const bat = n.kind === "ON";
                         const sap = n.kind === "SAP";
                         const het = n.kind === "HET";
+                        const soon = n.kind === "SOON";
                         const laKM = n.loai === "KM";
                         const gioHetHan = n.hetHan ? new Date(n.hetHan).toLocaleString("vi-VN") : "";
+                        const gioBatDau = n.batDau ? dinhDangMocThoiGian(n.batDau) : "";
                         return (
-                            <div key={n.id} style={{ display: "flex", gap: 10, padding: "12px 14px", borderBottom: "1px solid #f6f6f6", background: n.daDoc ? "#fff" : (bat ? "#f3fbf5" : sap ? "#fffaf0" : "#fff6f5") }}>
-                                <span style={{ flexShrink: 0, width: 32, height: 32, borderRadius: "50%", display: "grid", placeItems: "center", background: bat ? "#eaf7ed" : sap ? "#fff1cc" : "#fdecea", fontSize: 16 }}>{bat ? (laKM ? "🔥" : "🎁") : sap ? "⏳" : het ? "⌛" : "⛔"}</span>
+                            <div key={n.id} style={{ display: "flex", gap: 10, padding: "12px 14px", borderBottom: "1px solid #f6f6f6", background: n.daDoc ? "#fff" : (bat ? "#f3fbf5" : soon ? "#f2f8ff" : sap ? "#fffaf0" : "#fff6f5") }}>
+                                <span style={{ flexShrink: 0, width: 32, height: 32, borderRadius: "50%", display: "grid", placeItems: "center", background: bat ? "#eaf7ed" : soon ? "#e3f0ff" : sap ? "#fff1cc" : "#fdecea", fontSize: 16 }}>{bat ? (laKM ? "🔥" : "🎁") : soon ? "📅" : sap ? "⏳" : het ? "⌛" : "⛔"}</span>
                                 <div style={{ minWidth: 0, flex: 1 }}>
-                                    <div style={{ fontSize: 13, fontWeight: 700, color: bat ? "#24833b" : sap ? "#b9770e" : "#c0392b" }}>
-                                        {laKM ? (bat ? "Khuyến mãi đang diễn ra" : sap ? "Khuyến mãi sắp hết hạn" : het ? "Khuyến mãi đã hết hạn" : "Khuyến mãi đã ngưng") : (bat ? "Voucher đang hoạt động" : sap ? "Voucher sắp hết hạn" : het ? "Voucher đã hết hạn" : "Voucher đã ngưng hoạt động")}
+                                    <div style={{ fontSize: 13, fontWeight: 700, color: bat ? "#24833b" : soon ? "#1f6fbf" : sap ? "#b9770e" : "#c0392b" }}>
+                                        {laKM ? (bat ? "Khuyến mãi đang diễn ra" : soon ? "Khuyến mãi sắp diễn ra" : sap ? "Khuyến mãi sắp hết hạn" : het ? "Khuyến mãi đã hết hạn" : "Khuyến mãi đã ngưng") : (bat ? "Voucher đang hoạt động" : soon ? "Voucher sắp diễn ra" : sap ? "Voucher sắp hết hạn" : het ? "Voucher đã hết hạn" : "Voucher đã ngưng hoạt động")}
                                     </div>
                                     <div style={{ fontSize: 13, color: "#333", marginTop: 2, overflowWrap: "anywhere" }}>
                                         {laKM ? (<><strong>{n.ten}</strong>{n.muc ? ` — giảm ${n.muc}` : ""}</>) : (<><strong>{n.ma}</strong>{n.ten ? ` — ${n.ten}` : ""}</>)}
                                     </div>
                                     <div style={{ fontSize: 12, color: "#777", marginTop: 3 }}>
-                                        {sap ? (laKM ? `${n.mocLabel ? `Còn khoảng ${n.mocLabel}. ` : ""}Kết thúc lúc ${gioHetHan}. Mua ngay để hưởng giá giảm.` : `${n.mocLabel ? `Còn khoảng ${n.mocLabel}. ` : ""}Hết hạn lúc ${gioHetHan}. Dùng ngay khi thanh toán.`) : het ? (laKM ? `Chương trình đã kết thúc lúc ${gioHetHan}.` : `Voucher đã hết hạn lúc ${gioHetHan}, không còn dùng được nữa.`) : laKM ? (bat ? "Giá đã được giảm sẵn trên sản phẩm áp dụng." : "Chương trình này không còn áp dụng nữa.") : (bat ? "Bạn có thể dùng ngay khi thanh toán." : "Voucher này không còn dùng được nữa.")}
+                                        {soon ? (laKM ? `${n.mocLabel ? `Còn khoảng ${n.mocLabel}. ` : ""}Bắt đầu lúc ${gioBatDau}. Chuẩn bị mua sắm để hưởng giá giảm.` : `${n.mocLabel ? `Còn khoảng ${n.mocLabel}. ` : ""}Bắt đầu lúc ${gioBatDau}. Hãy chuẩn bị dùng khi thanh toán.`) : sap ? (laKM ? `${n.mocLabel ? `Còn khoảng ${n.mocLabel}. ` : ""}Kết thúc lúc ${gioHetHan}. Mua ngay để hưởng giá giảm.` : `${n.mocLabel ? `Còn khoảng ${n.mocLabel}. ` : ""}Hết hạn lúc ${gioHetHan}. Dùng ngay khi thanh toán.`) : het ? (laKM ? `Chương trình đã kết thúc lúc ${gioHetHan}.` : `Voucher đã hết hạn lúc ${gioHetHan}, không còn dùng được nữa.`) : laKM ? (bat ? "Giá đã được giảm sẵn trên sản phẩm áp dụng." : "Chương trình này không còn áp dụng nữa.") : (bat ? "Bạn có thể dùng ngay khi thanh toán." : "Voucher này không còn dùng được nữa.")}
                                     </div>
                                     <div style={{ fontSize: 11, color: "#aaa", marginTop: 3 }}>{new Date(n.thoiGian).toLocaleString("vi-VN")}</div>
                                 </div>

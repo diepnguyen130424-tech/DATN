@@ -147,6 +147,29 @@ function SortIcon({ columnKey, sortConfig }) {
     );
 }
 
+// Đổi lỗi kỹ thuật từ server (SQL / Hibernate / mạng) thành câu dễ hiểu cho người dùng.
+// Lỗi nghiệp vụ do backend chủ động trả (câu tiếng Việt ngắn gọn) thì giữ nguyên.
+function thongBaoLoiThanThien(raw, form) {
+    const goc = String(raw || "").trim();
+    const thap = goc.toLowerCase();
+    if (!goc) return "Lưu thất bại. Vui lòng thử lại.";
+    if (thap === "failed to fetch" || thap.includes("networkerror")) return "Không kết nối được tới máy chủ. Vui lòng kiểm tra lại mạng hoặc thử lại sau.";
+    if (/duplicate key|unique constraint|unique index|already exists|duplicate entry/.test(thap)) return "Mã voucher này đã tồn tại. Vui lòng dùng mã khác.";
+    if (thap.includes("check constraint") || thap.includes("_check")) {
+        if (form?.ngayBatDau && form?.ngayKetThuc) {
+            const bd = new Date(form.ngayBatDau).getTime();
+            const kt = new Date(form.ngayKetThuc).getTime();
+            if (kt === bd) return "Ngày bắt đầu và ngày kết thúc đang trùng nhau. Vui lòng chọn ngày kết thúc sau ngày bắt đầu.";
+            if (kt < bd) return "Ngày kết thúc phải sau ngày bắt đầu.";
+        }
+        return "Thông tin voucher chưa hợp lệ. Vui lòng kiểm tra lại thời gian áp dụng, giá trị giảm, đơn tối thiểu và số lượng.";
+    }
+    if (/could not execute statement|constraint|\bsql\b|hibernate|jdbc|exception|violates/.test(thap)) {
+        return "Không lưu được voucher do dữ liệu chưa hợp lệ. Vui lòng kiểm tra lại các thông tin đã nhập rồi thử lại.";
+    }
+    return goc;
+}
+
 export default function AdminVoucher() {
     const [danhSach, setDanhSach] = useState(() => readCache() || []);
     const [loading, setLoading] = useState(() => !readCache());
@@ -157,6 +180,10 @@ export default function AdminVoucher() {
     const [form, setForm] = useState(EMPTY_FORM);
     const [saving, setSaving] = useState(false);
     const [formError, setFormError] = useState("");
+    const modalRef = useRef(null);
+    useEffect(() => {
+        if (formError && modalRef.current) modalRef.current.scrollTo({ top: 0, behavior: "smooth" });
+    }, [formError]);
     const [toggling, setToggling] = useState(null);
     const [cacHang, setCacHang] = useState(HANG_MAC_DINH);
 
@@ -276,7 +303,22 @@ export default function AdminVoucher() {
             if (!form.giaTriGiam || Number(form.giaTriGiam) <= 0) return "Giá trị giảm phải lớn hơn 0";
             if (form.loaiGiam === "PHAN_TRAM" && Number(form.giaTriGiam) > 100) return "Giảm % không được vượt quá 100%";
         }
+        if (form.loaiGiam !== "FREESHIP" && form.giamToiDa !== "" && Number(form.giamToiDa) <= 0) return "Giảm tối đa phải lớn hơn 0 (hoặc để trống nếu không giới hạn)";
         if (!form.soLuong || Number(form.soLuong) <= 0) return "Số lượng phải lớn hơn 0";
+        if (!Number.isInteger(Number(form.soLuong))) return "Số lượng phải là số nguyên";
+        if (editing && Number(form.soLuong) < Number(form.soLuongDaDung || 0)) return `Số lượng không được nhỏ hơn số lượt đã dùng (${form.soLuongDaDung})`;
+
+        const bd = form.ngayBatDau ? new Date(form.ngayBatDau).getTime() : null;
+        const kt = form.ngayKetThuc ? new Date(form.ngayKetThuc).getTime() : null;
+        if (bd != null && Number.isNaN(bd)) return "Ngày bắt đầu không hợp lệ";
+        if (kt != null && Number.isNaN(kt)) return "Ngày kết thúc không hợp lệ";
+        if (bd != null && kt != null) {
+            if (kt === bd) return "Ngày bắt đầu và ngày kết thúc đang trùng nhau. Vui lòng chọn ngày kết thúc sau ngày bắt đầu.";
+            if (kt < bd) return "Ngày kết thúc phải sau ngày bắt đầu.";
+        }
+        // Chỉ bắt buộc "kết thúc ở tương lai" khi tạo mới hoặc khi admin đổi ngày kết thúc (sửa voucher cũ đã hết hạn vẫn lưu được)
+        const ketThucDaDoi = !editing || form.ngayKetThuc !== String(editing.ngayKetThuc || "").slice(0, 16);
+        if (kt != null && ketThucDaDoi && kt <= Date.now()) return "Ngày kết thúc phải sau thời điểm hiện tại, nếu không voucher sẽ hết hạn ngay khi tạo.";
         return "";
     };
 
@@ -313,7 +355,7 @@ export default function AdminVoucher() {
             const savedData = await res.json();
             let newList = editing ? danhSach.map((item) => item.id === savedData.id ? savedData : item) : [savedData, ...danhSach];
             setDanhSach(newList); writeCache(newList); closeModal(); setTimeout(() => loadDanhSach(true), 500);
-        } catch (err) { setFormError(err.message); } finally { setSaving(false); }
+        } catch (err) { setFormError(thongBaoLoiThanThien(err.message, form)); } finally { setSaving(false); }
     };
 
     const handleDelete = async (v) => {
@@ -359,7 +401,7 @@ export default function AdminVoucher() {
                 writeCache(updated); return updated;
             });
         } catch (err) {
-            setDanhSach(oldList); writeCache(oldList); alert(err.message);
+            setDanhSach(oldList); writeCache(oldList); alert(thongBaoLoiThanThien(err.message, null));
         } finally { if (isMountedRef.current) setToggling(null); }
     };
 
@@ -604,7 +646,7 @@ export default function AdminVoucher() {
 
             {showModal && (
                 <div onClick={closeModal} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100, padding: 20 }}>
-                    <div onClick={(e) => e.stopPropagation()} style={{ background: "#fff", borderRadius: 12, padding: 28, width: "100%", maxWidth: 620, maxHeight: "90vh", overflowY: "auto" }}>
+                    <div ref={modalRef} onClick={(e) => e.stopPropagation()} style={{ background: "#fff", borderRadius: 12, padding: 28, width: "100%", maxWidth: 620, maxHeight: "90vh", overflowY: "auto" }}>
                         <h2 style={{ marginTop: 0 }}>{editing ? "Sửa voucher" : "Thêm voucher"}</h2>
                         {formError && <div style={{ background: "#fdecea", color: "#c0392b", padding: "10px 14px", borderRadius: 8, marginBottom: 16, fontSize: 13 }}>{formError}</div>}
                         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
