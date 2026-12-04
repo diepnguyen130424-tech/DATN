@@ -1473,7 +1473,7 @@ function HoaDonContent({ taiKhoan }) {
                     <div className="hd-section-head"><h3>Xử lý hóa đơn</h3></div>
                     {(() => {
                         const ttHienTai = String(selectedHoaDon.trangThai || "").toUpperCase();
-                        const dsChoPhep = layTrangThaiChoPhep(ttHienTai);
+                        const dsChoPhep = layTrangThaiChoPhep(ttHienTai).filter((tt) => !(ttHienTai === "DA_GIAO" && tt === "DA_THANH_TOAN"));
                         const ketThuc = laTrangThaiKetThuc(ttHienTai);
                         // 🔒 Trạng thái kết thúc → không cho đổi
                         if (ketThuc) {
