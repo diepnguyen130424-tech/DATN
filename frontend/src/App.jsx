@@ -44,7 +44,7 @@ const VOUCHER_POLL_MS = 1000;   // dự phòng: 10 giây kiểm tra voucher 1 l�
 const VOUCHER_NOTI_MAX = 30;     // giữ tối đa 30 thông báo
 // Các mốc nhắc "sắp hết hạn", xếp từ XA đến GẦN hạn (mỗi mốc báo 1 lần). Thêm / bớt / đổi số tùy ý.
 const MOC_SAP_HET_HAN_MS = [24 * 60 * 60 * 1000, 30 * 60 * 1000]; // còn 24 giờ, rồi còn 30 phút
-const SO_GOI_Y_TOI_DA = 3; // chỉ gợi ý tối đa 3 voucher giảm nhiều nhất; phần còn lại nằm trong "Voucher của tôi"
+const SO_GOI_Y_TOI_DA = 1; // chỉ gợi ý tối đa 3 voucher giảm nhiều nhất; phần còn lại nằm trong "Voucher của tôi"
 const nhanMoc = (ms) => (ms >= 3600000 ? `${Math.round(ms / 3600000)} giờ` : `${Math.round(ms / 60000)} phút`);
 const HETHAN_LAM_MOI_MS = 15000;            // 15 giây lấy lại danh sách voucher / khuyến mãi đang chạy để theo dõi hạn
 // Các mốc nhắc "SẮP DIỄN RA" (trước giờ bắt đầu), xếp từ XA đến GẦN (mỗi mốc báo 1 lần). Thêm / bớt / đổi số tùy ý.
@@ -1620,7 +1620,7 @@ function Header({ page, setPage, search, setSearch, tongSoLuong, taiKhoan, dangX
                     <nav style={{ display: "flex", alignItems: "center", gap: "16px" }}>
                         <button type="button" style={navBtnStyle(page === "home")} onClick={() => setPage("home")}>Trang chủ</button>
                         <button type="button" style={navBtnStyle(page === "products")} onClick={() => setPage("products")}>Sản phẩm</button>
-                        <button type="button" style={navBtnStyle(menuMo === "danhmuc")} onClick={() => setMenuMo(menuMo === "danhmuc" ? null : "danhmuc")}>Danh mục ⌄</button>
+                        <button type="button" style={navBtnStyle(menuMo === "danhmuc")} onClick={() => setMenuMo(menuMo === "danhmuc" ? null : "danhmuc")}>Danh mục </button>
                         <button type="button" style={navBtnStyle(menuMo === "thuonghieu")} onClick={() => setMenuMo(menuMo === "thuonghieu" ? null : "thuonghieu")}>Thương hiệu</button>
                         <button type="button" style={navBtnStyle(page === "khuyen-mai")} onClick={() => setPage("khuyen-mai")}>Khuyến mãi</button>
                         <button type="button" style={navBtnStyle(page === "contact")} onClick={() => { setMenuMo(null); setPage("contact"); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Liên hệ</button>
