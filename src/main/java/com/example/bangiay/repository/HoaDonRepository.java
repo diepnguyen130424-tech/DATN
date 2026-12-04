@@ -7,6 +7,8 @@ import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.Subquery;
 import org.springframework.data.domain.Sort;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -36,6 +38,10 @@ public interface HoaDonRepository extends JpaRepository<HoaDon, Long>, JpaSpecif
     })
     @Query("SELECT h FROM HoaDon h ORDER BY h.ngayLap DESC, h.id DESC")
     List<HoaDon> findAllForAdmin();
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select h from HoaDon h where h.id = :id")
+    Optional<HoaDon> findByIdForUpdate(@Param("id") Long id);
 
     Optional<HoaDon> findByMaHoaDon(String maHoaDon);
 

@@ -4978,6 +4978,7 @@ function OrderHistory({ taiKhoan, setPage, onRequestReturn }) {
     const [reviewItem, setReviewItem] = useState(null); // dòng sản phẩm đang được đánh giá
     const [dangXacNhanNhan, setDangXacNhanNhan] = useState(false);
     const [thongBaoNhan, setThongBaoNhan] = useState("");
+    const [dangHuyDon, setDangHuyDon] = useState(false);
 
     const khachHangId = taiKhoan?.khachHangId;
 
@@ -5181,6 +5182,50 @@ function OrderHistory({ taiKhoan, setPage, onRequestReturn }) {
 
     useEffect(() => { loadOrders(); }, [khachHangId]); // eslint-disable-line
 
+    // Khách tự hủy đơn khi đơn vẫn đang chờ xác nhận.
+    const huyDonHang = async () => {
+        const id = getOrderId(selectedOrder);
+        if (!id || !khachHangId || dangHuyDon) return;
+
+        const dongY = window.confirm(
+            `Bạn có chắc chắn muốn hủy đơn ${getOrderCode(selectedOrder)} không?`
+        );
+        if (!dongY) return;
+
+        setDangHuyDon(true);
+        setDetailError("");
+        setThongBaoNhan("");
+        try {
+            const response = await fetch(
+                `${API}/hoa-don/${id}/khach-hang-huy?khachHangId=${encodeURIComponent(khachHangId)}`,
+                { method: "PUT" }
+            );
+
+            if (!response.ok) {
+                let message = "Không thể hủy đơn hàng. Vui lòng thử lại.";
+                try {
+                    const data = await response.json();
+                    message = data?.message || data?.error || message;
+                } catch {
+                    // Giữ thông báo mặc định nếu máy chủ không trả JSON.
+                }
+                throw new Error(message);
+            }
+
+            const updatedOrder = await response.json();
+            setSelectedOrder((previous) => previous
+                ? { ...previous, ...updatedOrder }
+                : updatedOrder
+            );
+            setThongBaoNhan("Đơn hàng đã được hủy thành công. Số lượng sản phẩm đã được hoàn lại kho.");
+            await loadOrders(false);
+        } catch (err) {
+            setDetailError(err.message || "Không thể hủy đơn hàng.");
+        } finally {
+            setDangHuyDon(false);
+        }
+    };
+
     // Khách xác nhận đã nhận hàng -> mở khóa đánh giá sản phẩm
     const xacNhanDaNhan = async () => {
         const id = getOrderId(selectedOrder);
@@ -5377,9 +5422,31 @@ function OrderHistory({ taiKhoan, setPage, onRequestReturn }) {
                                                     <h2>{getOrderCode(selectedOrder)}</h2>
                                                     <p>Đặt lúc {formatDate(selectedOrder.ngayLap || selectedOrder.ngayTao)}</p>
                                                 </div>
-                                                <span className={`order-status-badge ${getStatus(selectedOrder).className}`}>
-                                                    {getStatus(selectedOrder).label}
-                                                </span>
+                                                <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                                                    <span className={`order-status-badge ${getStatus(selectedOrder).className}`}>
+                                                        {getStatus(selectedOrder).label}
+                                                    </span>
+                                                    {normalizeStatus(selectedOrder?.trangThai || selectedOrder?.trangThaiDonHang || selectedOrder?.trangThaiHoaDon) === "CHO_XAC_NHAN"
+                                                        && normalizeStatus(selectedOrder?.loaiHoaDon) === "ONLINE" && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={huyDonHang}
+                                                                disabled={dangHuyDon}
+                                                                style={{
+                                                                    border: "1px solid #dc2626",
+                                                                    borderRadius: 9,
+                                                                    padding: "9px 14px",
+                                                                    background: dangHuyDon ? "#fee2e2" : "#fff",
+                                                                    color: "#b91c1c",
+                                                                    fontWeight: 700,
+                                                                    cursor: dangHuyDon ? "wait" : "pointer",
+                                                                    opacity: dangHuyDon ? 0.7 : 1,
+                                                                }}
+                                                            >
+                                                                {dangHuyDon ? "Đang hủy..." : "Hủy đơn hàng"}
+                                                            </button>
+                                                        )}
+                                                </div>
                                             </div>
 
                                             {detailError && <div className="order-inline-error">{detailError}</div>}

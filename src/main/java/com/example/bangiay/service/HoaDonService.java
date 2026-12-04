@@ -1552,8 +1552,8 @@ public class HoaDonService {
                 hoaDonCapNhat.getKhachHang() != null
                         ? String.valueOf(hoaDonCapNhat.getKhachHang().getId())
                         : hoaDonCapNhat.getKhachHangQuay() != null
-                        ? String.valueOf(hoaDonCapNhat.getKhachHangQuay().getId())
-                        : null
+                          ? String.valueOf(hoaDonCapNhat.getKhachHangQuay().getId())
+                          : null
         );
 
 
@@ -1675,6 +1675,71 @@ public class HoaDonService {
             soDonDaHuy++;
         }
         return soDonDaHuy;
+    }
+
+    /**
+     * Khách hàng chỉ được tự hủy đơn ONLINE của chính mình khi đơn còn CHO_XAC_NHAN.
+     * Hoàn kho được xử lý chung trong capNhatTrangThai và trạng thái thanh toán được đồng bộ.
+     */
+    @Transactional
+    public HoaDon khachHangHuyDon(Long hoaDonId, Long khachHangId) {
+        if (hoaDonId == null || khachHangId == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "Thiếu thông tin đơn hàng hoặc khách hàng");
+        }
+
+        HoaDon hoaDon = hoaDonRepository.findByIdForUpdate(hoaDonId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Không tìm thấy đơn hàng"));
+
+        if (hoaDon.getKhachHang() == null
+                || !khachHangId.equals(hoaDon.getKhachHang().getId())) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN, "Bạn không có quyền hủy đơn hàng này");
+        }
+
+        if (!"ONLINE".equalsIgnoreCase(hoaDon.getLoaiHoaDon())) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "Chỉ có thể hủy đơn hàng online");
+        }
+
+        if ("DA_HUY".equalsIgnoreCase(hoaDon.getTrangThai())) {
+            return hoaDon; // Gọi lặp không hoàn kho lần thứ hai.
+        }
+
+        if (!"CHO_XAC_NHAN".equalsIgnoreCase(hoaDon.getTrangThai())) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Đơn hàng đã được xác nhận hoặc đang xử lý, không thể hủy");
+        }
+
+        List<ThanhToan> cacThanhToan = thanhToanRepository.findByHoaDon_Id(hoaDonId);
+        boolean daThanhToan = cacThanhToan.stream().anyMatch(tt ->
+                "DA_THANH_TOAN".equalsIgnoreCase(tt.getTrangThai()));
+        if (daThanhToan) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Đơn hàng đã thanh toán, vui lòng liên hệ cửa hàng để được hỗ trợ");
+        }
+
+        HoaDon daHuy = capNhatTrangThai(
+                hoaDonId,
+                "DA_HUY",
+                "Khách hàng chủ động hủy đơn khi đơn chưa được xác nhận. Hệ thống đã hoàn lại tồn kho.",
+                null,
+                "Khách hàng",
+                "KHACH_HANG",
+                null
+        );
+
+        for (ThanhToan thanhToan : cacThanhToan) {
+            if (!"DA_THANH_TOAN".equalsIgnoreCase(thanhToan.getTrangThai())) {
+                thanhToan.setTrangThai("DA_HUY");
+                thanhToanRepository.save(thanhToan);
+            }
+        }
+
+        return daHuy;
     }
 
     public ThanhToan getThanhToanByHoaDonId(Long hoaDonId) {

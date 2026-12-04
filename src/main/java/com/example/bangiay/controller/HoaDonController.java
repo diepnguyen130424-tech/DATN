@@ -276,6 +276,16 @@ public class HoaDonController {
         );
     }
 
+    @PutMapping("/{id}/khach-hang-huy")
+    public ResponseEntity<HoaDon> khachHangHuyDon(
+            @PathVariable Long id,
+            @RequestParam Long khachHangId
+    ) {
+        return ResponseEntity.ok(
+                hoaDonService.khachHangHuyDon(id, khachHangId)
+        );
+    }
+
     @PutMapping("/{id}/xac-nhan-nhan-hang")
     public ResponseEntity<HoaDon> xacNhanNhanHang(
             @PathVariable Long id,
