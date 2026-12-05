@@ -1,5 +1,6 @@
 package com.example.bangiay.controller;
 
+import com.example.bangiay.dto.AdminDanhGiaResponse;
 import com.example.bangiay.dto.DanhGiaRequest;
 import com.example.bangiay.dto.DanhGiaResponse;
 import com.example.bangiay.dto.DanhGiaThongKeResponse;
@@ -45,6 +46,19 @@ public class DanhGiaController {
     @GetMapping("/hoa-don/{hoaDonId}")
     public ResponseEntity<List<DanhGiaResponse>> theoHoaDon(@PathVariable Long hoaDonId) {
         return ResponseEntity.ok(danhGiaService.theoHoaDon(hoaDonId));
+    }
+
+    /**
+     * ADMIN: danh sách đánh giá đầy đủ kèm thông tin liên hệ khách.
+     * ?soSao=1..5 (tùy chọn) &trangThai=HIEN|AN|ALL (tùy chọn) &keyword=... (tùy chọn)
+     */
+    @GetMapping("/admin")
+    public ResponseEntity<AdminDanhGiaResponse> danhSachAdmin(
+            @RequestParam(required = false) Integer soSao,
+            @RequestParam(required = false) String trangThai,
+            @RequestParam(required = false) String keyword
+    ) {
+        return ResponseEntity.ok(danhGiaService.danhSachAdmin(soSao, trangThai, keyword));
     }
 
     /** Shop phản hồi đánh giá. Body: { "noiDung": "..." } */

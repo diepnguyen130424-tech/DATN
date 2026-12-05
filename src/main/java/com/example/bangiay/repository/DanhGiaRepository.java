@@ -18,4 +18,15 @@ public interface DanhGiaRepository extends JpaRepository<DanhGia, Long> {
     @Query("select d.sanPham.id, avg(d.soSao), count(d) from DanhGia d "
             + "where d.trangThai = 'HIEN' group by d.sanPham.id")
     List<Object[]> thongKeTheoSanPham();
+
+    /** Toàn bộ đánh giá (mới nhất trước) kèm sản phẩm, khách, tài khoản, hóa đơn - dùng cho trang admin */
+    @Query("select d from DanhGia d "
+            + "join fetch d.sanPham "
+            + "left join fetch d.khachHang kh "
+            + "left join fetch kh.taiKhoan "
+            + "join fetch d.chiTietHoaDon ct "
+            + "join fetch ct.hoaDon "
+            + "left join fetch ct.sanPhamChiTiet "
+            + "order by d.ngayTao desc")
+    List<DanhGia> findAllForAdmin();
 }

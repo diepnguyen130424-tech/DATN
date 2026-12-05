@@ -1,5 +1,6 @@
 package com.example.bangiay.service;
 
+import com.example.bangiay.dto.AdminDanhGiaResponse;
 import com.example.bangiay.dto.DanhGiaRequest;
 import com.example.bangiay.dto.DanhGiaResponse;
 import com.example.bangiay.dto.DanhGiaThongKeResponse;
@@ -7,6 +8,8 @@ import com.example.bangiay.dto.DanhGiaTongQuanResponse;
 import com.example.bangiay.entity.ChiTietHoaDon;
 import com.example.bangiay.entity.DanhGia;
 import com.example.bangiay.entity.HoaDon;
+import com.example.bangiay.entity.KhachHang;
+import com.example.bangiay.entity.TaiKhoan;
 import com.example.bangiay.entity.SanPhamChiTiet;
 import com.example.bangiay.repository.ChiTietHoaDonRepository;
 import com.example.bangiay.repository.DanhGiaRepository;
@@ -17,6 +20,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.text.Normalizer;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -167,6 +171,106 @@ public class DanhGiaService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy đánh giá"));
         dg.setTrangThai(hien ? "HIEN" : "AN");
         return toResponse(danhGiaRepository.save(dg));
+    }
+
+    // ---------------------------------------------------------
+    // ADMIN: xem toàn bộ đánh giá, lọc theo sao / trạng thái / từ khóa,
+    // kèm thông tin tài khoản khách để liên hệ lại
+    // ---------------------------------------------------------
+    @Transactional(readOnly = true)
+    public AdminDanhGiaResponse danhSachAdmin(Integer soSao, String trangThai, String keyword) {
+        if (soSao != null && (soSao < 1 || soSao > 5)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Số sao phải từ 1 đến 5");
+        }
+        String tt = trangThai == null ? "" : trangThai.trim().toUpperCase();
+        if (!tt.isEmpty() && !tt.equals("HIEN") && !tt.equals("AN") && !tt.equals("ALL")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Trạng thái chỉ nhận HIEN hoặc AN");
+        }
+        String kw = boDau(keyword);
+
+        // Bộ lọc nền: trạng thái + từ khóa (CHƯA lọc sao) -> dùng để đếm số lượt từng mức sao
+        List<AdminDanhGiaResponse.Item> nen = danhGiaRepository.findAllForAdmin().stream()
+                .filter(d -> tt.isEmpty() || tt.equals("ALL") || tt.equals(d.getTrangThai()))
+                .map(this::toAdminItem)
+                .filter(it -> kw.isEmpty() || khop(it, kw))
+                .collect(Collectors.toList());
+
+        Map<Integer, Integer> phanBo = new LinkedHashMap<>();
+        for (int i = 5; i >= 1; i--) phanBo.put(i, 0);
+        double tong = 0;
+        int soAn = 0;
+        int chuaPhanHoi = 0;
+        for (AdminDanhGiaResponse.Item it : nen) {
+            phanBo.merge(it.getSoSao(), 1, Integer::sum);
+            tong += it.getSoSao();
+            if ("AN".equals(it.getTrangThai())) soAn++;
+            if (it.getPhanHoi() == null || it.getPhanHoi().isBlank()) chuaPhanHoi++;
+        }
+        double tb = nen.isEmpty() ? 0 : Math.round(tong / nen.size() * 10.0) / 10.0;
+
+        List<AdminDanhGiaResponse.Item> ketQua = soSao == null ? nen : nen.stream()
+                .filter(it -> soSao.equals(it.getSoSao()))
+                .collect(Collectors.toList());
+
+        return new AdminDanhGiaResponse(tb, nen.size(), phanBo, soAn, chuaPhanHoi, ketQua);
+    }
+
+    private AdminDanhGiaResponse.Item toAdminItem(DanhGia d) {
+        KhachHang kh = d.getKhachHang();
+        TaiKhoan tk = kh == null ? null : kh.getTaiKhoan();
+        HoaDon hd = d.getChiTietHoaDon().getHoaDon();
+
+        List<String> anh = d.getHinhAnh() == null || d.getHinhAnh().isBlank()
+                ? new ArrayList<>()
+                : Arrays.stream(d.getHinhAnh().split(",")).map(String::trim)
+                .filter(x -> !x.isEmpty()).collect(Collectors.toList());
+
+        AdminDanhGiaResponse.Item it = new AdminDanhGiaResponse.Item();
+        it.setId(d.getId());
+        it.setSanPhamId(d.getSanPham().getId());
+        it.setMaSanPham(d.getSanPham().getMaSanPham());
+        it.setTenSanPham(d.getSanPham().getTenSanPham());
+        it.setHinhAnhSanPham(d.getSanPham().getHinhAnh());
+        it.setPhanLoai(phanLoai(d.getChiTietHoaDon().getSanPhamChiTiet()));
+        it.setSoSao(d.getSoSao());
+        it.setNoiDung(d.getNoiDung());
+        it.setHinhAnh(anh);
+        it.setTrangThai(d.getTrangThai());
+        it.setNgayTao(d.getNgayTao());
+        it.setPhanHoi(d.getPhanHoi());
+        it.setNgayPhanHoi(d.getNgayPhanHoi());
+        it.setKhachHangId(kh == null ? null : kh.getId());
+        it.setTenKhachHang(kh == null ? null : kh.getHoTen());
+        it.setSoDienThoai(kh == null ? null : kh.getSoDienThoai());
+        it.setTaiKhoanId(tk == null ? null : tk.getId());
+        it.setTenDangNhap(tk == null ? null : tk.getTenDangNhap());
+        it.setTrangThaiTaiKhoan(tk == null ? null : tk.getTrangThai());
+        it.setHoaDonId(hd.getId());
+        it.setMaHoaDon(hd.getMaHoaDon());
+        it.setSoDienThoaiDonHang(hd.getSoDienThoaiKhach());
+        it.setTenNguoiNhan(hd.getTenKhach());
+        return it;
+    }
+
+    /** Tìm theo: tên/mã sản phẩm, nội dung, tên khách, SĐT, tên đăng nhập, mã hóa đơn */
+    private boolean khop(AdminDanhGiaResponse.Item it, String kw) {
+        String[] truong = {
+                it.getTenSanPham(), it.getMaSanPham(), it.getNoiDung(),
+                it.getTenKhachHang(), it.getSoDienThoai(), it.getTenDangNhap(),
+                it.getMaHoaDon(), it.getSoDienThoaiDonHang(), it.getTenNguoiNhan()
+        };
+        for (String t : truong) {
+            if (boDau(t).contains(kw)) return true;
+        }
+        return false;
+    }
+
+    /** Chữ thường + bỏ dấu tiếng Việt để tìm kiếm "giay" ra "Giày" */
+    private String boDau(String s) {
+        if (s == null) return "";
+        String t = Normalizer.normalize(s.trim().toLowerCase(), Normalizer.Form.NFD)
+                .replaceAll("\\p{M}+", "");
+        return t.replace('đ', 'd');
     }
 
     // ---------------------------------------------------------
