@@ -30,7 +30,7 @@ import java.util.stream.Collectors;
 public class DanhGiaService {
 
     private static final int TOI_DA_ANH = 5;
-    private static final int TOI_DA_KY_TU = 1000;
+    private static final int TOI_DA_KY_TU = 150;
 
     private final DanhGiaRepository danhGiaRepository;
     private final ChiTietHoaDonRepository chiTietHoaDonRepository;

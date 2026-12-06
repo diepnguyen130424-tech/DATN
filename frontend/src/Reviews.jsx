@@ -6,7 +6,7 @@ import "./Reviews.css";
 const API = "http://localhost:8080/api";
 const NHAN_SAO = ["", "Rất tệ", "Không hài lòng", "Bình thường", "Hài lòng", "Tuyệt vời"];
 const TOI_DA_ANH = 5;
-const TOI_DA_KY_TU = 1000;
+const TOI_DA_KY_TU = 150;
 const TOI_DA_MB = 5;
 const GOI_Y = ["Đúng mô tả", "Đi êm chân", "Form giày đẹp", "Chất liệu tốt", "Đóng gói cẩn thận", "Giao hàng nhanh"];
 
