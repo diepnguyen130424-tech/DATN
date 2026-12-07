@@ -1,10 +1,25 @@
 
-import {useEffect, useMemo, useState} from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import "./EmployeeDashboard.css";
-import {EmployeeOverview, ProductsPage} from "./EmployeeOverviewProducts.jsx";
+import { EmployeeOverview, ProductsPage } from "./EmployeeOverviewProducts.jsx";
 import EmployeeCounterSale from "./EmployeeCounterSale";
 import EmployeeCustomers from "./EmployeeCustomers";
-import EmployeeChat from "./EmployeeChat";
+
+// Chỉ tải phần chat khi nhân viên mở trang phản hồi.
+const EmployeeChat = lazy(() => import("./EmployeeChat"));
+
+import {
+    CompactPager,
+    DateRangeFilter,
+    LichSuHoaDonList,
+    NguoiTaoHoaDon,
+    ThongTinGiaoHang,
+    TongKetTienHoaDon,
+    VoucherApDungHoaDon,
+    XuLyHoaDon,
+    layThongTinKhach,
+    trongKhoangNgay,
+} from "./HoaDonShared.jsx";
 
 const API = "http://localhost:8080/api";
 
@@ -14,6 +29,7 @@ const MENU = [
     {id: "don-online", icon: "▤", label: "Đơn online"},
     {id: "hoa-don", icon: "▧", label: "Hóa đơn"},
     {id: "khach-hang", icon: "◎", label: "Khách hàng"},
+    {id: "danh-gia", icon: "★", label: "Đánh giá"},
     {id: "phan-hoi", icon: "✉", label: "Phản hồi khách hàng"},
     {id: "san-pham", icon: "□", label: "Sản phẩm"},
 ];
@@ -809,10 +825,12 @@ export default function EmployeeDashboard({
                             )}
 
                             {activeMenu === "phan-hoi" && (
-                                <EmployeeChat
-                                    nhanVienId={currentEmployee?.id}
-                                    onUnreadChange={setChatUnread}
-                                />
+                                <Suspense fallback={<div className="employee-loading">Đang tải phản hồi...</div>}>
+                                    <EmployeeChat
+                                        nhanVienId={currentEmployee?.id}
+                                        onUnreadChange={setChatUnread}
+                                    />
+                                </Suspense>
                             )}
 
                             {activeMenu === "san-pham" && (

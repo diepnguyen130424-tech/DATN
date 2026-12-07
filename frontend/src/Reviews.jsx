@@ -1,12 +1,12 @@
 /* eslint-disable react-hooks/set-state-in-effect, react-refresh/only-export-components */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { anhUrl } from "./CatalogCrud";
+import { TOI_DA_TU, TOI_DA_KY_TU, catTu, demTu, vuotGioiHan } from "./textLimit";
 import "./Reviews.css";
 
 const API = "http://localhost:8080/api";
 const NHAN_SAO = ["", "Rất tệ", "Không hài lòng", "Bình thường", "Hài lòng", "Tuyệt vời"];
 const TOI_DA_ANH = 5;
-const TOI_DA_KY_TU = 1000;
 const TOI_DA_MB = 5;
 const GOI_Y = ["Đúng mô tả", "Đi êm chân", "Form giày đẹp", "Chất liệu tốt", "Đóng gói cẩn thận", "Giao hàng nhanh"];
 
@@ -270,7 +270,7 @@ export function ReviewModal({ item, orderCode, khachHangId, onClose, onSubmitted
         setNoiDung((prev) => {
             if (prev.includes(text)) return prev;
             const next = prev.trim() ? `${prev.trim()}. ${text}` : text;
-            return next.slice(0, TOI_DA_KY_TU);
+            return catTu(next, TOI_DA_TU);
         });
 
     const chonAnh = async (e) => {
@@ -312,6 +312,10 @@ export function ReviewModal({ item, orderCode, khachHangId, onClose, onSubmitted
     };
 
     const gui = async () => {
+        if (vuotGioiHan(noiDung)) {
+            setLoi(`Nội dung đánh giá tối đa ${TOI_DA_KY_TU} ký tự`);
+            return;
+        }
         setDangGui(true);
         setLoi("");
         try {
@@ -388,12 +392,20 @@ export function ReviewModal({ item, orderCode, khachHangId, onClose, onSubmitted
                 <textarea
                     className="rv-textarea"
                     rows={4}
-                    maxLength={TOI_DA_KY_TU}
                     placeholder="Hãy chia sẻ cảm nhận của bạn về sản phẩm: chất lượng, form giày, độ êm, đúng size hay không..."
                     value={noiDung}
-                    onChange={(e) => setNoiDung(e.target.value)}
+                    onChange={(e) => {
+                        const v = e.target.value;
+                        if (vuotGioiHan(v)) {
+                            setLoi(`Nội dung đánh giá tối đa ${TOI_DA_KY_TU} ký tự`);
+                            setNoiDung(catTu(v, TOI_DA_TU));
+                            return;
+                        }
+                        setLoi("");
+                        setNoiDung(v);
+                    }}
                 />
-                <div className="rv-count">{noiDung.length}/{TOI_DA_KY_TU}</div>
+                <div className="rv-count">{noiDung.length}/{TOI_DA_KY_TU} ký tự</div>
 
                 <div className="rv-upload">
                     {anh.map((url) => (
