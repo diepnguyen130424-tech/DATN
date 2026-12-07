@@ -1,21 +1,20 @@
-// Giới hạn số từ cho nội dung đánh giá / phản hồi (dùng chung khách, nhân viên, admin).
-export const TOI_DA_TU = 150;
+// Giới hạn nội dung đánh giá / phản hồi: tối đa 150 ký tự (dùng chung khách, nhân viên, admin).
+export const TOI_DA_KY_TU = 150;
+// Giữ tên cũ để các file khác import không bị lỗi.
+export const TOI_DA_TU = TOI_DA_KY_TU;
 
-/** Đếm số từ: các cụm ký tự cách nhau bởi khoảng trắng. */
+/** Đếm số ký tự. */
 export function demTu(text) {
-    const t = (text || "").trim();
-    return t ? t.split(/\s+/).length : 0;
+    return (text || "").length;
 }
 
-/** Cắt chuỗi, chỉ giữ tối đa `max` từ đầu tiên (giữ nguyên khoảng trắng bên trong). */
-export function catTu(text, max = TOI_DA_TU) {
+/** Cắt chuỗi về tối đa `max` ký tự. */
+export function catTu(text, max = TOI_DA_KY_TU) {
     const s = text || "";
-    let dem = 0;
-    const re = /\S+/g;
-    let m;
-    while ((m = re.exec(s)) !== null) {
-        dem += 1;
-        if (dem === max) return s.slice(0, m.index + m[0].length);
-    }
-    return s;
+    return s.length > max ? s.slice(0, max) : s;
+}
+
+/** true nếu vượt giới hạn. */
+export function vuotGioiHan(text, max = TOI_DA_KY_TU) {
+    return (text || "").length > max;
 }

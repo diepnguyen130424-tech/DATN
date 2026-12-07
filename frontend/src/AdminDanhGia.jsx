@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { anhUrl } from "./CatalogCrud";
 import { CompactPager } from "./HoaDonShared";
-import { TOI_DA_TU, catTu, demTu } from "./textLimit";
+import { TOI_DA_TU, TOI_DA_KY_TU, catTu, demTu, vuotGioiHan } from "./textLimit";
 import "./AdminDanhGia.css";
 
 const API = "http://localhost:8080/api";
@@ -52,7 +52,7 @@ function TheDanhGia({ item, onDoiTrangThai, onPhanHoi, onSaoChep, choPhepAn }) {
     const sdtDon = item.soDienThoaiDonHang || "";
 
     const soTu = demTu(noiDungPH);
-    const quaGioiHan = soTu > TOI_DA_TU;
+    const quaGioiHan = vuotGioiHan(noiDungPH);
 
     const guiPhanHoi = async () => {
         if (!noiDungPH.trim() || quaGioiHan) return;
@@ -113,15 +113,15 @@ function TheDanhGia({ item, onDoiTrangThai, onPhanHoi, onSaoChep, choPhepAn }) {
                             value={noiDungPH}
                             onChange={(e) => {
                                 const v = e.target.value;
-                                // Gõ/dán quá 150 từ thì tự cắt, không cho vượt giới hạn
-                                setNoiDungPH(demTu(v) > TOI_DA_TU ? catTu(v, TOI_DA_TU) : v);
+                                // Gõ/dán quá 150 ký tự thì tự cắt, không cho vượt giới hạn
+                                setNoiDungPH(vuotGioiHan(v) ? catTu(v, TOI_DA_TU) : v);
                             }}
                             placeholder="Nhập nội dung phản hồi khách hàng..."
                             rows={3}
                             autoFocus
                         />
-                        <div className={`adg-word-count ${soTu >= TOI_DA_TU ? "full" : ""}`}>
-                            {soTu}/{TOI_DA_TU} từ
+                        <div className={`adg-word-count ${soTu >= TOI_DA_KY_TU ? "full" : ""}`}>
+                            {noiDungPH.length}/{TOI_DA_KY_TU} ký tự
                         </div>
                         <div className="adg-reply-actions">
                             <button type="button" className="adg-btn" onClick={() => setMoPhanHoi(false)} disabled={dangLuu}>Hủy</button>

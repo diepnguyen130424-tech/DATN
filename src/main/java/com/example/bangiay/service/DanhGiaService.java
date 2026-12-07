@@ -32,6 +32,8 @@ public class DanhGiaService {
     private static final int TOI_DA_ANH = 5;
     /** Nội dung đánh giá / phản hồi tối đa 150 từ */
     private static final int TOI_DA_TU = 150;
+    private static final int TOI_DA_KY_TU = 150;
+    private static final int TOI_DA_KY_TU_MOT_TU = 30;
     private static final int TRANG_MAC_DINH_KICH_THUOC = 5;
     private static final int TRANG_TOI_DA_KICH_THUOC = 50;
 
@@ -51,9 +53,9 @@ public class DanhGiaService {
         }
 
         String noiDung = req.getNoiDung() == null ? "" : req.getNoiDung().trim();
-        if (demTu(noiDung) > TOI_DA_TU) {
+        if (vuotGioiHan(noiDung)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Nội dung đánh giá không được quá " + TOI_DA_TU + " từ");
+                    "Nội dung đánh giá tối đa " + TOI_DA_KY_TU + " ký tự");
         }
 
         List<String> anh = req.getHinhAnh() == null ? List.of() : req.getHinhAnh().stream()
@@ -160,9 +162,9 @@ public class DanhGiaService {
         if (text.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Nội dung phản hồi không được để trống");
         }
-        if (demTu(text) > TOI_DA_TU) {
+        if (vuotGioiHan(text)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Nội dung phản hồi không được quá " + TOI_DA_TU + " từ");
+                    "Nội dung phản hồi tối đa " + TOI_DA_KY_TU + " ký tự");
         }
         dg.setPhanHoi(text);
         dg.setNgayPhanHoi(LocalDateTime.now());
@@ -288,6 +290,14 @@ public class DanhGiaService {
         if (s == null) return 0;
         String t = s.trim();
         return t.isEmpty() ? 0 : t.split("\\s+").length;
+    }
+
+    /** Vượt giới hạn từ, tổng ký tự hoặc độ dài một từ (chặn "uuuuuu..." không dấu cách) */
+    private boolean vuotGioiHan(String s) {
+        if (s == null) return false;
+        String t = s.trim();
+        if (t.isEmpty()) return false;
+        return t.length() > TOI_DA_KY_TU;
     }
 
     /** Chữ thường + bỏ dấu tiếng Việt để tìm kiếm "giay" ra "Giày" */

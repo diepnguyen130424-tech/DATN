@@ -1,7 +1,7 @@
 /* eslint-disable react-hooks/set-state-in-effect, react-refresh/only-export-components */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { anhUrl } from "./CatalogCrud";
-import { TOI_DA_TU, catTu, demTu } from "./textLimit";
+import { TOI_DA_TU, TOI_DA_KY_TU, catTu, demTu, vuotGioiHan } from "./textLimit";
 import "./Reviews.css";
 
 const API = "http://localhost:8080/api";
@@ -312,8 +312,8 @@ export function ReviewModal({ item, orderCode, khachHangId, onClose, onSubmitted
     };
 
     const gui = async () => {
-        if (demTu(noiDung) > TOI_DA_TU) {
-            setLoi(`Nội dung đánh giá không được quá ${TOI_DA_TU} từ`);
+        if (vuotGioiHan(noiDung)) {
+            setLoi(`Nội dung đánh giá tối đa ${TOI_DA_KY_TU} ký tự`);
             return;
         }
         setDangGui(true);
@@ -396,8 +396,8 @@ export function ReviewModal({ item, orderCode, khachHangId, onClose, onSubmitted
                     value={noiDung}
                     onChange={(e) => {
                         const v = e.target.value;
-                        if (demTu(v) > TOI_DA_TU) {
-                            setLoi(`Nội dung đánh giá không được quá ${TOI_DA_TU} từ`);
+                        if (vuotGioiHan(v)) {
+                            setLoi(`Nội dung đánh giá tối đa ${TOI_DA_KY_TU} ký tự`);
                             setNoiDung(catTu(v, TOI_DA_TU));
                             return;
                         }
@@ -405,7 +405,7 @@ export function ReviewModal({ item, orderCode, khachHangId, onClose, onSubmitted
                         setNoiDung(v);
                     }}
                 />
-                <div className="rv-count">{demTu(noiDung)}/{TOI_DA_TU} từ</div>
+                <div className="rv-count">{noiDung.length}/{TOI_DA_KY_TU} ký tự</div>
 
                 <div className="rv-upload">
                     {anh.map((url) => (
