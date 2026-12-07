@@ -16,6 +16,9 @@ public interface SanPhamRepository extends JpaRepository<SanPham, Long> {
 
     boolean existsByMaSanPham(String maSanPham);
 
+    // Kiểm tra mã đã được sản phẩm khác sử dụng (không tính chính sản phẩm đang sửa).
+    boolean existsByMaSanPhamAndIdNot(String maSanPham, Long id);
+
     @Query(value = "SELECT COALESCE(MAX(CAST(SUBSTRING(ma_san_pham FROM 2) AS BIGINT)), 0) " +
             "FROM san_pham WHERE ma_san_pham ~ '^N[0-9]+$'", nativeQuery = true)
     long findMaxMaSanPhamNumber();

@@ -19,6 +19,8 @@ public class DoiTraResponse {
     private String anhMinhChung;
     private String trangThai;
     private LocalDateTime ngayTao;
+    private java.math.BigDecimal soTienHoanDuKien;
+    private LocalDateTime ngayXacNhanHoanTien;
     private List<SanPhamTraResponse> sanPhamTra;
 
     @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder

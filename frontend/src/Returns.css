@@ -1,4 +1,4 @@
-/* Returns.jsx - giao diện đổi trả hàng FShop */
+/* Returns.jsx - giao diện hoàn hàng FShop */
 .returns-page {
     width: min(1380px, calc(100% - 40px));
     margin: 32px auto 60px;
@@ -74,7 +74,7 @@
 .returns-field textarea { min-height: 110px; resize: vertical; }
 .returns-actions { display: flex; justify-content: space-between; gap: 12px; margin-top: 24px; padding-top: 18px; border-top: 1px solid #eaecf0; }
 
-/* Thanh tiến trình đổi trả ngang */
+/* Thanh tiến trình hoàn hàng ngang */
 .return-progress-card {
     margin: 16px 0; padding: 22px; background: #fff;
     border: 1px solid #e4e7ec; border-radius: 14px;

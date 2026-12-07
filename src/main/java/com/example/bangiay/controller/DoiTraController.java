@@ -20,6 +20,11 @@ public class DoiTraController {
         return ResponseEntity.ok(doiTraService.getAll());
     }
 
+    @GetMapping("/khach-hang/{khachHangId}")
+    public ResponseEntity<List<DoiTraResponse>> getByKhachHang(@PathVariable Long khachHangId) {
+        return ResponseEntity.ok(doiTraService.getByKhachHang(khachHangId));
+    }
+
     @PostMapping
     public ResponseEntity<DoiTraResponse> tao(@RequestBody TaoDoiTraRequest request) {
         return ResponseEntity.ok(doiTraService.tao(request));

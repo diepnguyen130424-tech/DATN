@@ -6,7 +6,7 @@ import "./Cart.css";
 import "./CartV2.css";
 import "./CategoryNav.css";
 import AITryOn from "./ai/AITryOn";
-// Tách code: trang quản trị / nhân viên / đổi trả / đăng nhập... chỉ tải khi người dùng thật sự vào.
+// Tách code: trang quản trị / nhân viên / hoàn hàng / đăng nhập... chỉ tải khi người dùng thật sự vào.
 // (Trước đây toàn bộ ~28.000 dòng code nằm trong 1 file JS duy nhất, khách xem hàng cũng phải tải cả phần admin.)
 const AdminDashboard = lazy(() => import("./AdminDashboard"));
 const Returns = lazy(() => import("./Returns"));
@@ -135,6 +135,16 @@ function lyDoVoucherKhongDung(v) {
     return "";
 }
 const isHoatDong = (t) => t === "HOAT_DONG" || t === "ACTIVE";
+const laMauDuocPhep = (value) => {
+    const normalized = String(value || "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/đ/g, "d")
+        .replace(/Đ/g, "d")
+        .trim()
+        .toLowerCase();
+    return ["den", "black", "trang", "white"].includes(normalized);
+};
 // Ảnh dự phòng khi URL ảnh sản phẩm lỗi / file đã mất (thẻ sản phẩm đã dùng sẵn, giỏ hàng trước đây thì không)
 const ANH_DU_PHONG = "https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=1000&q=90";
 const anhLoi = (e) => { e.currentTarget.onerror = null; e.currentTarget.src = ANH_DU_PHONG; };
@@ -156,30 +166,91 @@ function layTenThuongHieu(sp) {
 }
 
 function layAnhTheoMau(sp, mau) {
-    const v = Array.isArray(sp?.chiTiets) ? sp.chiTiets.find((i) =>
-        String(i?.mauSac?.tenMau || "").trim().toLowerCase() === String(mau || "").trim().toLowerCase() &&
-        (i?.hinhAnh || i?.anh || i?.urlAnh || i?.hinhAnhSanPham)) : null;
-    const a = v?.hinhAnh || v?.anh || v?.urlAnh || v?.hinhAnhSanPham || sp?.hinhAnh || sp?.anh || sp?.urlAnh || sp?.hinhAnhSanPham;
-    if (a) return anhUrl(a);
-    const ten = String(sp?.tenSanPham || "").toLowerCase();
-    const th = layTenThuongHieu(sp);
-    const fb = [
-        { m: /converse.*chuck|converse(?!.*sp008)/i, u: "https://www.converse.sg/media/catalog/product/0/8/0883-CONM7650COPT013-1.jpg" },
-        { m: /nike.*(air force|sp005)/i, u: "https://en-sa.sssports.com/dw/image/v2/BDVB_PRD/on/demandware.static/-/Sites-akeneo-master-catalog/default/dwe4ed894d/sss/SSS2/N/K/F/Q/4/SSS2_NKFQ4296_101_197593621351_1.jpg" },
-        { m: /adidas.*(samba|sp006)/i, u: "https://www.sneaker10.cy/3043431-product_large/adidas-originals-samba-og.jpg" },
-        { m: /puma.*(rs-x|sp007)/i, u: "https://amazingred.ru/upload/iblock/2ec/twujd09m9djh11nybacuc0kplq7h8278.jpg" },
-        { m: /converse.*sp008|converse.*low/i, u: "https://www.privatesneakers.com/cdn/shop/products/167493F_A_107X1_d1e924cf-d67f-41fd-9348-1ba5f88d759c_1080x.jpg?v=1659422326" },
-        { m: /nike.*pegasus/i, u: "https://images.all4running.be/catalog/product/e/4/7/a/e47a854424e8d0952c4c4bc16e046b4a88350e90_FD2722_108_0.jpg?auto=format&cb_ts=1675675617&fit=fill&h=500&s=c741465f0f70249ecb4f17170949b8ff&w=500" },
-        { m: /adidas.*ultra/i, u: "https://cdn.idealo.com/folder/Product/202665/4/202665495/s1_produktbild_max/adidas-ultraboost-1-0-women-cloud-white-cloud-white-cloud-white-hq4207.jpg" },
-        { m: /puma.*suede/i, u: "https://item-shopping.c.yimg.jp/i/n/lowtex_384852-01_3" },
-    ];
-    const mt = fb.find((x) => x.m.test(ten));
-    if (mt) return mt.u;
-    if (th.includes("nike")) return "https://en-sa.sssports.com/dw/image/v2/BDVB_PRD/on/demandware.static/-/Sites-akeneo-master-catalog/default/dwe4ed894d/sss/SSS2/N/K/F/Q/4/SSS2_NKFQ4296_101_197593621351_1.jpg";
-    if (th.includes("adidas")) return "https://www.sneaker10.cy/3043431-product_large/adidas-originals-samba-og.jpg";
-    if (th.includes("puma")) return "https://amazingred.ru/upload/iblock/2ec/twujd09m9djh11nybacuc0kplq7h8278.jpg";
-    if (th.includes("converse")) return "https://www.converse.sg/media/catalog/product/0/8/0883-CONM7650COPT013-1.jpg";
-    return "https://images.unsplash.com/photo-1549298916-b41d501d3772?auto=format&fit=crop&w=900&q=85";
+    // Ảnh local trong frontend/public/images/products.
+    // Tên file khớp chính xác với 8 ảnh hiện có trong thư mục.
+    const normalize = (value) => String(value || "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/đ/g, "d")
+        .replace(/Đ/g, "d")
+        .toLowerCase()
+        .trim();
+
+    const thuongHieu = normalize(
+        sp?.thuongHieu?.tenThuongHieu || sp?.tenThuongHieu || sp?.brand || ""
+    );
+    const tenSanPham = normalize(sp?.tenSanPham || sp?.ten || "");
+    const mauKey = normalize(mau);
+    const laDen = mauKey.includes("den") || mauKey.includes("black");
+    const laTrang = mauKey.includes("trang") || mauKey.includes("white");
+
+    const danhSachAnh = {
+        nike: {
+            den: ["/images/products/02_Nike_den.jpg"],
+            trang: ["/images/products/01_Nike_trang.jpg"],
+        },
+        puma: {
+            den: ["/images/products/04_Puma_den.jpg"],
+            trang: ["/images/products/03_Puma_trang.jpg"],
+        },
+        adidas: {
+            den: ["/images/products/06_Adidas_den.jpg"],
+            trang: ["/images/products/05_Adidas_trang.jpg"],
+        },
+        converse: {
+            den: ["/images/products/08_Converse_den.jpg"],
+            trang: ["/images/products/07_Converse_trang.jpg"],
+        },
+    };
+
+    let brandKey = "";
+    if (thuongHieu.includes("nike") || tenSanPham.includes("nike")) brandKey = "nike";
+    else if (thuongHieu.includes("puma") || tenSanPham.includes("puma")) brandKey = "puma";
+    else if (thuongHieu.includes("adidas") || thuongHieu === "post" || tenSanPham.includes("adidas")) brandKey = "adidas";
+    else if (thuongHieu.includes("converse") || tenSanPham.includes("converse")) brandKey = "converse";
+
+    if (brandKey && (laDen || laTrang)) {
+        const mauCanLay = laDen ? "den" : "trang";
+        const candidates = danhSachAnh[brandKey][mauCanLay];
+
+        if (candidates.length > 0) {
+            let index = 0;
+
+            // Converse: ưu tiên đúng kiểu cổ cao / cổ thấp theo tên sản phẩm.
+            if (brandKey === "converse" && mauCanLay === "den") {
+                index = (tenSanPham.includes("thap") || tenSanPham.includes("low")) ? 1 : 0;
+            } else {
+                // Phân bổ ổn định ảnh giữa các mẫu cùng thương hiệu.
+                const stableKey = String(sp?.maSanPham || sp?.maSP || sp?.id || sp?.tenSanPham || "fshop");
+                let hash = 0;
+                for (let i = 0; i < stableKey.length; i++) {
+                    hash = (hash * 31 + stableKey.charCodeAt(i)) >>> 0;
+                }
+                index = hash % candidates.length;
+            }
+
+            return candidates[Math.min(index, candidates.length - 1)];
+        }
+    }
+
+    // Sản phẩm chưa có ảnh local tương ứng thì dùng ảnh theo biến thể / ảnh gốc trong DB.
+    const variant = Array.isArray(sp?.chiTiets)
+        ? sp.chiTiets.find((item) => {
+            const itemColor = normalize(item?.mauSac?.tenMau || "");
+            const sameColor = laDen
+                ? (itemColor.includes("den") || itemColor.includes("black"))
+                : laTrang
+                    ? (itemColor.includes("trang") || itemColor.includes("white"))
+                    : itemColor === mauKey;
+            return sameColor && (item?.hinhAnh || item?.anh || item?.urlAnh || item?.hinhAnhSanPham);
+        })
+        : null;
+
+    const variantImage = variant?.hinhAnh || variant?.anh || variant?.urlAnh || variant?.hinhAnhSanPham;
+    if (variantImage) return anhUrl(variantImage);
+
+    const originalImage = sp?.hinhAnh || sp?.anh || sp?.urlAnh || sp?.hinhAnhSanPham;
+    return originalImage ? anhUrl(originalImage) : ANH_DU_PHONG;
 }
 
 function layAnhSanPham(sp) {
@@ -190,7 +261,7 @@ function layAnhSanPham(sp) {
 const dichVu = [
     { icon: "🚚", title: "Miễn phí vận chuyển", desc: "Cho đơn hàng từ 500.000đ" },
     { icon: "✓", title: "Hàng chính hãng", desc: "Cam kết chất lượng sản phẩm" },
-    { icon: "↻", title: "Đổi trả 7 ngày", desc: "Nếu sản phẩm có lỗi" },
+    { icon: "↻", title: "Hoàn hàng 7 ngày", desc: "Nếu sản phẩm có lỗi" },
     { icon: "🔒", title: "Thanh toán an toàn", desc: "Bảo mật thông tin khách hàng" },
 ];
 
@@ -2038,7 +2109,7 @@ function ProductList({ sanPhams, loading, search, setSearch, xemSanPham, themVao
     const normalizeText = (value) => String(value || "").trim().toLowerCase();
     const demTheoDm = (dm) => sanPhams.filter((sp) => normalizeText(sp?.danhMuc?.tenDanhMuc) === normalizeText(dm.tenDanhMuc)).length;
     const chiTietsHoatDong = sanPhams.flatMap((sp) => Array.isArray(sp?.chiTiets) ? sp.chiTiets.filter(isVariantHoatDong) : []);
-    const colors = [...new Set(chiTietsHoatDong.map((item) => item?.mauSac?.tenMau).filter(Boolean))];
+    const colors = [...new Set(chiTietsHoatDong.map((item) => item?.mauSac?.tenMau).filter(laMauDuocPhep))];
     const sizes = [...new Set(chiTietsHoatDong.map((item) => item?.kichCo?.tenKichCo).filter(Boolean))].sort((a, b) => {
         const numberA = Number(String(a).replace(",", "."));
         const numberB = Number(String(b).replace(",", "."));
@@ -2276,13 +2347,13 @@ function ProductDetail({ sanPham, themVaoGio, setPage, khuyenMaiActive = null, s
 
     // State lưu size và màu đang chọn
     const [selectedSize, setSelectedSize] = useState(firstVariant?.kichCo?.tenKichCo || "");
-    const [selectedColor, setSelectedColor] = useState(firstVariant?.mauSac?.tenMau || "");
+    const [selectedColor, setSelectedColor] = useState(laMauDuocPhep(firstVariant?.mauSac?.tenMau) ? firstVariant.mauSac.tenMau : "");
     const [soLuong, setSoLuong] = useState(1);
     const [qtyError, setQtyError] = useState("");
     const [showAIDoSize, setShowAIDoSize] = useState(false);
     const [showSizeGuide, setShowSizeGuide] = useState(false);
     const [showAITryOn, setShowAITryOn] = useState(false);
-    const [anh, setAnh] = useState(layAnhTheoMau(sanPham, firstVariant?.mauSac?.tenMau || ""));
+    const [anh, setAnh] = useState(layAnhTheoMau(sanPham, laMauDuocPhep(firstVariant?.mauSac?.tenMau) ? firstVariant.mauSac.tenMau : ""));
     const [tabMoTa, setTabMoTa] = useState("mota"); // mota | thongtin | danhgia
     useEffect(() => {
         // Bấm "(n đánh giá)" cạnh số sao -> mở tab Đánh giá
@@ -2298,7 +2369,7 @@ function ProductDetail({ sanPham, themVaoGio, setPage, khuyenMaiActive = null, s
         if (!Number.isNaN(numberA) && !Number.isNaN(numberB)) return numberA - numberB;
         return String(a).localeCompare(String(b), "vi");
     });
-    const colors = [...new Set(chiTietsHoatDong.map((item) => item.mauSac?.tenMau).filter(Boolean))];
+    const colors = [...new Set(chiTietsHoatDong.map((item) => item.mauSac?.tenMau).filter(laMauDuocPhep))];
 
     // Tìm biến thể (variant) tương ứng với size và màu đang chọn
     const selectedVariant = chiTietsHoatDong.find((item) =>
@@ -2640,7 +2711,7 @@ function ProductDetail({ sanPham, themVaoGio, setPage, khuyenMaiActive = null, s
                             </div>
                             <div className="detail-guarantees">
                                 <div>🚚<span>Giao hàng toàn quốc</span></div>
-                                <div>↻<span>Đổi trả trong 7 ngày</span></div>
+                                <div>↻<span>Hoàn hàng trong 7 ngày</span></div>
                                 <div>✓<span>Kiểm tra hàng trước khi nhận</span></div>
                             </div>
                         </div>
@@ -2731,13 +2802,13 @@ function Cart({ gioHang, tangSoLuong, giamSoLuong, xoaKhoiGio, setPage, taiKhoan
     };
     const openEdit = (item) => {
         setEditingItem(item);
-        setEditColor(item.chiTiet?.mauSac?.tenMau || "");
+        setEditColor(laMauDuocPhep(item.chiTiet?.mauSac?.tenMau) ? item.chiTiet.mauSac.tenMau : "");
         setEditSize(item.chiTiet?.kichCo?.tenKichCo || "");
     };
     const closeEdit = () => { setEditingItem(null); setEditColor(""); setEditSize(""); };
 
     const cthd = editingItem?.sanPham?.chiTiets ? editingItem.sanPham.chiTiets.filter(isVariantHoatDong) : [];
-    const editColors = [...new Set(cthd.map((x) => x?.mauSac?.tenMau).filter(Boolean))];
+    const editColors = [...new Set(cthd.map((x) => x?.mauSac?.tenMau).filter(laMauDuocPhep))];
     const editSizes = [...new Set(cthd.map((x) => x?.kichCo?.tenKichCo).filter(Boolean))].sort((a, b) => {
         const na = Number(String(a).replace(",", "."));
         const nb = Number(String(b).replace(",", "."));
@@ -4978,7 +5049,6 @@ function OrderHistory({ taiKhoan, setPage, onRequestReturn }) {
     const [reviewItem, setReviewItem] = useState(null); // dòng sản phẩm đang được đánh giá
     const [dangXacNhanNhan, setDangXacNhanNhan] = useState(false);
     const [thongBaoNhan, setThongBaoNhan] = useState("");
-    const [dangHuyDon, setDangHuyDon] = useState(false);
 
     const khachHangId = taiKhoan?.khachHangId;
 
@@ -5182,50 +5252,6 @@ function OrderHistory({ taiKhoan, setPage, onRequestReturn }) {
 
     useEffect(() => { loadOrders(); }, [khachHangId]); // eslint-disable-line
 
-    // Khách tự hủy đơn khi đơn vẫn đang chờ xác nhận.
-    const huyDonHang = async () => {
-        const id = getOrderId(selectedOrder);
-        if (!id || !khachHangId || dangHuyDon) return;
-
-        const dongY = window.confirm(
-            `Bạn có chắc chắn muốn hủy đơn ${getOrderCode(selectedOrder)} không?`
-        );
-        if (!dongY) return;
-
-        setDangHuyDon(true);
-        setDetailError("");
-        setThongBaoNhan("");
-        try {
-            const response = await fetch(
-                `${API}/hoa-don/${id}/khach-hang-huy?khachHangId=${encodeURIComponent(khachHangId)}`,
-                { method: "PUT" }
-            );
-
-            if (!response.ok) {
-                let message = "Không thể hủy đơn hàng. Vui lòng thử lại.";
-                try {
-                    const data = await response.json();
-                    message = data?.message || data?.error || message;
-                } catch {
-                    // Giữ thông báo mặc định nếu máy chủ không trả JSON.
-                }
-                throw new Error(message);
-            }
-
-            const updatedOrder = await response.json();
-            setSelectedOrder((previous) => previous
-                ? { ...previous, ...updatedOrder }
-                : updatedOrder
-            );
-            setThongBaoNhan("Đơn hàng đã được hủy thành công. Số lượng sản phẩm đã được hoàn lại kho.");
-            await loadOrders(false);
-        } catch (err) {
-            setDetailError(err.message || "Không thể hủy đơn hàng.");
-        } finally {
-            setDangHuyDon(false);
-        }
-    };
-
     // Khách xác nhận đã nhận hàng -> mở khóa đánh giá sản phẩm
     const xacNhanDaNhan = async () => {
         const id = getOrderId(selectedOrder);
@@ -5422,31 +5448,9 @@ function OrderHistory({ taiKhoan, setPage, onRequestReturn }) {
                                                     <h2>{getOrderCode(selectedOrder)}</h2>
                                                     <p>Đặt lúc {formatDate(selectedOrder.ngayLap || selectedOrder.ngayTao)}</p>
                                                 </div>
-                                                <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                                                    <span className={`order-status-badge ${getStatus(selectedOrder).className}`}>
-                                                        {getStatus(selectedOrder).label}
-                                                    </span>
-                                                    {normalizeStatus(selectedOrder?.trangThai || selectedOrder?.trangThaiDonHang || selectedOrder?.trangThaiHoaDon) === "CHO_XAC_NHAN"
-                                                        && normalizeStatus(selectedOrder?.loaiHoaDon) === "ONLINE" && (
-                                                            <button
-                                                                type="button"
-                                                                onClick={huyDonHang}
-                                                                disabled={dangHuyDon}
-                                                                style={{
-                                                                    border: "1px solid #dc2626",
-                                                                    borderRadius: 9,
-                                                                    padding: "9px 14px",
-                                                                    background: dangHuyDon ? "#fee2e2" : "#fff",
-                                                                    color: "#b91c1c",
-                                                                    fontWeight: 700,
-                                                                    cursor: dangHuyDon ? "wait" : "pointer",
-                                                                    opacity: dangHuyDon ? 0.7 : 1,
-                                                                }}
-                                                            >
-                                                                {dangHuyDon ? "Đang hủy..." : "Hủy đơn hàng"}
-                                                            </button>
-                                                        )}
-                                                </div>
+                                                <span className={`order-status-badge ${getStatus(selectedOrder).className}`}>
+                                                    {getStatus(selectedOrder).label}
+                                                </span>
                                             </div>
 
                                             {detailError && <div className="order-inline-error">{detailError}</div>}
@@ -5757,7 +5761,7 @@ function Footer({ setPage }) {
                 </div>
                 <div className="footer-column">
                     <h4>VỀ FSHOP</h4>
-                    <a>Giới thiệu</a><a>Chính sách mua hàng</a><a>Chính sách đổi trả</a>
+                    <a>Giới thiệu</a><a>Chính sách mua hàng</a><a>Chính sách hoàn hàng</a>
                     <a onClick={() => { setPage("contact"); window.scrollTo({ top: 0, behavior: "smooth" }); }} style={{ cursor: "pointer" }}>Liên hệ</a>
                 </div>
                 <div className="footer-column">

@@ -19,6 +19,13 @@ let ordersRequestPromise = null;
 const money = (v) =>
     `${Number(v || 0).toLocaleString("vi-VN")}đ`;
 
+const readImageFile = (file) => new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve({ tenFile: file.name, dataUrl: String(reader.result || "") });
+    reader.onerror = () => reject(new Error(`Không đọc được ảnh ${file.name}.`));
+    reader.readAsDataURL(file);
+});
+
 const statusText = {
     CHO_DUYET: "Chờ duyệt",
     DA_DUYET: "Đã duyệt",
@@ -49,6 +56,19 @@ const RETURN_STEPS = [
     { status: "HOAN_TAT", label: "Hoàn tất" },
 ];
 
+const RETURN_TRANSITIONS = {
+    CHO_DUYET: ["DA_DUYET", "TU_CHOI"],
+    DA_DUYET: ["CHO_GUI_HANG", "TU_CHOI"],
+    CHO_GUI_HANG: ["DA_NHAN_HANG", "TU_CHOI"],
+    DA_NHAN_HANG: ["DANG_KIEM_TRA"],
+    DANG_KIEM_TRA: ["CHO_HOAN_TIEN", "TU_CHOI"],
+    CHO_HOAN_TIEN: ["HOAN_TAT"],
+};
+
+const availableNextStatuses = (status) =>
+    (RETURN_TRANSITIONS[String(status || "").toUpperCase()] || []);
+
+
 function ReturnProgress({ request }) {
     const status = String(
         request?.trangThai || "CHO_DUYET"
@@ -69,7 +89,7 @@ function ReturnProgress({ request }) {
         <section className="return-progress-card">
             <div className="return-progress-heading">
                 <div>
-                    <h3>Tiến trình xử lý đổi trả</h3>
+                    <h3>Tiến trình xử lý hoàn hàng</h3>
                     <p>
                         Mã yêu cầu: <b>{request?.maYeuCau || "—"}</b>
                     </p>
@@ -119,7 +139,7 @@ function ReturnProgress({ request }) {
             )}
 
             <p className="return-progress-note">
-                Tiến trình thay đổi theo trạng thái được nhân viên cập nhật.
+                Tồn kho chỉ được cộng lại sau khi hàng đã được nhận và kiểm tra đạt điều kiện hoàn.
             </p>
         </section>
     );
@@ -198,14 +218,22 @@ export default function Returns({
 
     const selectedOrderFormRef = useRef(null);
 
-    // Tải danh sách yêu cầu đổi trả
+    // Tải danh sách yêu cầu hoàn hàng
     const loadRequests = async () => {
         try {
-            const r = await fetch(`${API}/doi-tra`);
+            const khId = taiKhoan?.khachHangId || taiKhoan?.khachHang?.id;
+            if (mode === "customer" && !khId) {
+                setRequests([]);
+                return;
+            }
+            const requestUrl = mode === "customer"
+                ? `${API}/doi-tra/khach-hang/${encodeURIComponent(khId)}`
+                : `${API}/doi-tra`;
+            const r = await fetch(requestUrl);
 
             if (!r.ok) {
                 throw new Error(
-                    "API đổi trả chưa được cài đặt ở backend."
+                    "API hoàn hàng chưa được cài đặt ở backend."
                 );
             }
 
@@ -215,7 +243,7 @@ export default function Returns({
             setError("");
         } catch (e) {
             setError(
-                e.message || "Không tải được yêu cầu đổi trả."
+                e.message || "Không tải được yêu cầu hoàn hàng."
             );
         }
     };
@@ -400,7 +428,7 @@ export default function Returns({
         }
     };
 
-// Bắt đầu lập yêu cầu đổi trả
+// Bắt đầu lập yêu cầu hoàn hàng
 // Đặt hàm trước useEffect để tránh lỗi truy cập trước khi khai báo
     const startRequest = async (order) => {
         setSelectedOrder(order);
@@ -455,7 +483,7 @@ export default function Returns({
         }, 0);
 
         return () => clearTimeout(timer);
-    }, [mode]);
+    }, [mode, taiKhoan?.khachHangId, taiKhoan?.khachHang?.id]);
 
 // Cuộn tới form sau khi chọn hóa đơn tại quầy
     useEffect(() => {
@@ -471,7 +499,7 @@ export default function Returns({
         }
     }, [selectedOrder?.id, mode]);
 
-// Tự động chọn hóa đơn khi khách hàng yêu cầu đổi trả
+// Tự động chọn hóa đơn khi khách hàng yêu cầu hoàn hàng
     useEffect(() => {
         if (mode !== "customer") return;
 
@@ -488,7 +516,7 @@ export default function Returns({
         return () => clearTimeout(timer);
     }, [mode, hoaDon?.id]);
 
-// Lọc danh sách yêu cầu đổi trả
+// Lọc danh sách yêu cầu hoàn hàng
     const filteredRequests = useMemo(
         () =>
             requests.filter((r) => {
@@ -530,7 +558,7 @@ export default function Returns({
 
     const orderLines = selectedOrder?.chiTiet || [];
 
-// Các yêu cầu đổi trả thuộc hóa đơn đang chọn
+// Các yêu cầu hoàn hàng thuộc hóa đơn đang chọn
     const currentOrderRequests = useMemo(() => {
         const orderId = selectedOrder?.id ?? hoaDon?.id;
 
@@ -560,7 +588,7 @@ export default function Returns({
             "—"
         }`;
 
-// Gửi yêu cầu đổi trả
+// Gửi yêu cầu hoàn hàng
     const submitRequest = async () => {
         if (!selectedOrder || selectedLines.length === 0) {
             setError(
@@ -574,29 +602,34 @@ export default function Returns({
                 Number(
                     request.hoaDonId ?? request.hoaDon?.id
                 ) === Number(selectedOrder.id) &&
-                !["TU_CHOI", "HOAN_TAT"].includes(
-                    String(request.trangThai || "").toUpperCase()
-                )
+                String(request.trangThai || "").toUpperCase() !== "TU_CHOI"
         );
 
-        const alreadyRequestedIds = new Set(
-            activeRequests.flatMap((request) =>
-                (request.sanPhamTra || []).map(
-                    (line) => Number(line.chiTietHoaDonId)
-                )
-            )
-        );
+        const alreadyRequestedQty = new Map();
+        activeRequests.forEach((request) => {
+            (request.sanPhamTra || []).forEach((line) => {
+                const lineId = Number(line.chiTietHoaDonId);
+                alreadyRequestedQty.set(
+                    lineId,
+                    (alreadyRequestedQty.get(lineId) || 0) + Number(line.soLuong || 0)
+                );
+            });
+        });
 
-        if (
-            selectedLines.some((line) =>
-                alreadyRequestedIds.has(
-                    Number(line.chiTietHoaDonId)
-                )
-            )
-        ) {
-            setError(
-                "Đơn hàng này đã có yêu cầu trả hàng cho sản phẩm bạn chọn. Vui lòng theo dõi trạng thái xử lý của yêu cầu hiện tại, bạn không cần gửi lại."
+        const exceedsRemaining = selectedLines.some((selected) => {
+            const invoiceLine = orderLines.find((line) =>
+                Number(line.id || line.sanPhamChiTiet?.id) === Number(selected.chiTietHoaDonId)
             );
+            const remaining = Math.max(
+                0,
+                Number(invoiceLine?.soLuong || 0) -
+                (alreadyRequestedQty.get(Number(selected.chiTietHoaDonId)) || 0)
+            );
+            return Number(selected.soLuong || 0) > remaining;
+        });
+
+        if (exceedsRemaining) {
+            setError("Số lượng bạn chọn vượt quá số lượng còn được phép hoàn của hóa đơn.");
             return;
         }
 
@@ -606,6 +639,9 @@ export default function Returns({
         try {
             const payload = {
                 hoaDonId: selectedOrder.id,
+                khachHangId: mode === "customer"
+                    ? (taiKhoan?.khachHangId || taiKhoan?.khachHang?.id)
+                    : (selectedOrder?.khachHang?.id || selectedOrder?.khachHangId || null),
                 loaiYeuCau:
                     mode === "counter" ? "TAI_QUAY" : "ONLINE",
                 lyDo: reason,
@@ -635,7 +671,7 @@ export default function Returns({
             }
 
             setNotice(
-                `Đã tạo yêu cầu ${body.maYeuCau || "đổi trả"}.`
+                `Đã tạo yêu cầu ${body.maYeuCau || "hoàn hàng"}.`
             );
 
             setSelectedOrder(null);
@@ -644,7 +680,7 @@ export default function Returns({
             await loadRequests();
         } catch (e) {
             setError(
-                `${e.message} Nếu backend chưa có API /api/doi-tra, cần bổ sung backend trước khi lưu dữ liệu thật.`
+                `${e.message} Nếu lỗi vẫn tiếp diễn, hãy kiểm tra kết nối máy chủ và thử lại.`
             );
         } finally {
             setBusy(false);
@@ -653,6 +689,12 @@ export default function Returns({
 
 // Cập nhật trạng thái yêu cầu
     const changeStatus = async (item, status) => {
+        if (status === "CHO_HOAN_TIEN" && !window.confirm(
+            "Xác nhận sản phẩm đã được nhận lại và kiểm tra đạt điều kiện nhập kho? Hệ thống sẽ cộng số lượng vào kho đúng một lần."
+        )) return;
+        if (status === "HOAN_TAT" && !window.confirm(
+            "Bạn đã thực hiện hoàn tiền cho khách theo phương thức đã đăng ký chưa? Chỉ xác nhận hoàn tất sau khi tiền đã được hoàn thực tế."
+        )) return;
         try {
             const r = await fetch(
                 `${API}/doi-tra/${item.id}/trang-thai`,
@@ -677,19 +719,21 @@ export default function Returns({
 
             await loadRequests();
             setNotice("Đã cập nhật trạng thái yêu cầu.");
+            return body;
         } catch (e) {
             setError(
-                `${e.message} Chưa thay đổi dữ liệu hóa đơn hoặc tồn kho.`
+                `${e.message} Kiểm tra trạng thái và kết quả xử lý trước khi thao tác lại.`
             );
+            return null;
         }
     };
 
     const title =
         mode === "admin"
-            ? "Quản lý yêu cầu đổi trả"
+            ? "Quản lý yêu cầu hoàn hàng"
             : mode === "counter"
                 ? "Lập phiếu trả hàng tại quầy"
-                : "Đổi trả hàng của tôi";
+                : "Hoàn hàng của tôi";
 
     return (
         <main className="returns-page">
@@ -698,7 +742,7 @@ export default function Returns({
                     <h1>{title}</h1>
                     <p>
                         {mode === "customer"
-                            ? "Gửi yêu cầu và theo dõi quá trình xử lý đơn hàng."
+                            ? "Gửi yêu cầu hoàn hàng và theo dõi quá trình hoàn tiền."
                             : "Tra cứu hóa đơn, quản lý yêu cầu và cập nhật trạng thái xử lý."}
                     </p>
                 </div>
@@ -757,7 +801,7 @@ export default function Returns({
                 currentOrderRequests.length > 0 && (
                     <section className="returns-card">
                         <h2 style={{ marginTop: 0 }}>
-                            Yêu cầu đổi trả của hóa đơn này
+                            Yêu cầu hoàn hàng của hóa đơn này
                         </h2>
 
                         {currentOrderRequests.map((request) => (
@@ -768,7 +812,7 @@ export default function Returns({
                         ))}
 
                         <p className="returns-notice">
-                            Bạn đã gửi yêu cầu đổi trả cho hóa đơn này.
+                            Bạn đã gửi yêu cầu hoàn hàng cho hóa đơn này.
                             Hãy theo dõi tiến trình ở trên; không gửi lại
                             cùng sản phẩm nếu yêu cầu đang được xử lý.
                         </p>
@@ -776,23 +820,47 @@ export default function Returns({
                 )}
 
             {mode === "customer" && !selectedOrder && (
-                <section className="returns-card returns-empty-state">
-                    <h2 style={{ marginTop: 0 }}>
-                        Chưa chọn đơn hàng
-                    </h2>
-
-                    <p>
-                        Vui lòng quay lại chi tiết đơn hàng đã giao thành
-                        công và chọn “Yêu cầu trả hàng”.
-                    </p>
-
+                <section className="returns-card">
+                    <h2 style={{ marginTop: 0 }}>Lịch sử yêu cầu hoàn hàng</h2>
+                    {requests.length > 0 ? (
+                        <div style={{ display: "grid", gap: 14 }}>
+                            {requests.map((request) => (
+                                <article
+                                    key={request.id || request.maYeuCau}
+                                    style={{ border: "1px solid #eaecf0", borderRadius: 12, padding: 16 }}
+                                >
+                                    <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+                                        <div>
+                                            <b>{request.maYeuCau || "Yêu cầu hoàn hàng"}</b>
+                                            <div style={{ color: "#667085", fontSize: 13, marginTop: 4 }}>
+                                                Hóa đơn: {request.maHoaDon || request.hoaDonId || "—"}
+                                                {" · "}
+                                                {request.ngayTao ? new Date(request.ngayTao).toLocaleDateString("vi-VN") : "—"}
+                                            </div>
+                                        </div>
+                                        <span className={`returns-pill ${statusClass(request.trangThai)}`}>
+                                            {statusText[request.trangThai] || request.trangThai}
+                                        </span>
+                                    </div>
+                                    <div style={{ marginTop: 8, fontWeight: 700 }}>
+                                        Tiền hoàn dự kiến: {money(request.soTienHoanDuKien)}
+                                    </div>
+                                    <ReturnProgress request={request} />
+                                </article>
+                            ))}
+                        </div>
+                    ) : (
+                        <div className="returns-empty-state">
+                            <p>Bạn chưa có yêu cầu hoàn hàng nào.</p>
+                            <p>Để gửi yêu cầu, hãy mở chi tiết đơn hàng đã giao và chọn “Yêu cầu trả hàng”.</p>
+                        </div>
+                    )}
                     {onBack && (
-                        <button
-                            className="returns-btn blue"
-                            onClick={onBack}
-                        >
-                            ← Quay lại đơn hàng
-                        </button>
+                        <div style={{ marginTop: 16 }}>
+                            <button className="returns-btn blue" onClick={onBack}>
+                                ← Quay lại đơn hàng
+                            </button>
+                        </div>
                     )}
                 </section>
             )}
@@ -997,7 +1065,7 @@ export default function Returns({
                                     fontSize: 19,
                                 }}
                             >
-                                Danh sách yêu cầu đổi trả
+                                Danh sách yêu cầu hoàn hàng
                             </h2>
 
                             <div
@@ -1057,13 +1125,14 @@ export default function Returns({
                                     <th>Khách hàng</th>
                                     <th>Nguồn</th>
                                     <th>Ngày tạo</th>
+                                    <th>Tiền hoàn dự kiến</th>
                                     <th>Trạng thái</th>
                                     <th>Thao tác</th>
                                 </tr>
                                 </thead>
 
                                 <tbody>
-                                {(mode === "counter" ? paginatedRequests : filteredRequests).map((r) => (
+                                {paginatedRequests.map((r) => (
                                     <tr key={r.id}>
                                         <td>
                                             <b>{r.maYeuCau}</b>
@@ -1097,6 +1166,7 @@ export default function Returns({
                                                 : "—"}
                                         </td>
 
+                                        <td><b>{money(r.soTienHoanDuKien)}</b></td>
                                         <td>
                                                 <span
                                                     className={`returns-pill ${statusClass(
@@ -1139,14 +1209,12 @@ export default function Returns({
                                                         Cập nhật
                                                     </option>
 
-                                                    {Object.entries(
-                                                        statusText
-                                                    ).map(([k, v]) => (
+                                                    {availableNextStatuses(r.trangThai).map((k) => (
                                                         <option
                                                             key={k}
                                                             value={k}
                                                         >
-                                                            {v}
+                                                            {statusText[k]}
                                                         </option>
                                                     ))}
                                                 </select>
@@ -1157,18 +1225,16 @@ export default function Returns({
                                 </tbody>
                             </table>
 
-                            {mode === "counter" && (
-                                <ReturnsPager
-                                    page={requestsPage}
-                                    totalItems={filteredRequests.length}
-                                    onChange={setRequestsPage}
-                                />
-                            )}
+                            <ReturnsPager
+                                page={requestsPage}
+                                totalItems={filteredRequests.length}
+                                onChange={setRequestsPage}
+                            />
 
                             {filteredRequests.length === 0 && (
                                 <div className="returns-empty">
                                     Chưa có yêu cầu nào. Các yêu cầu sẽ
-                                    xuất hiện sau khi API đổi trả được tích hợp.
+                                    xuất hiện sau khi API hoàn hàng được tích hợp.
                                 </div>
                             )}
                         </div>
@@ -1176,7 +1242,7 @@ export default function Returns({
                 </>
             )}
 
-            {/* Chi tiết yêu cầu đổi trả dành cho Admin */}
+            {/* Chi tiết yêu cầu hoàn hàng dành cho Admin */}
             {mode === "admin" &&
                 detailRequest &&
                 (() => {
@@ -1248,7 +1314,7 @@ export default function Returns({
                                             id="return-detail-title"
                                             style={{ margin: 0 }}
                                         >
-                                            Chi tiết yêu cầu đổi trả
+                                            Chi tiết yêu cầu hoàn hàng
                                         </h2>
 
                                         <p
@@ -1521,6 +1587,17 @@ export default function Returns({
                                     </div>
                                 )}
 
+                                <div style={{ display: "flex", gap: 12, flexWrap: "wrap", margin: "12px 0 18px" }}>
+                                    <div style={{ background: "#f8fafc", border: "1px solid #eaecf0", borderRadius: 10, padding: "12px 16px" }}>
+                                        <div style={{ color: "#667085", fontSize: 12 }}>Tiền hoàn dự kiến (không gồm phí vận chuyển)</div>
+                                        <strong style={{ color: "#e64b3b", fontSize: 20 }}>{money(d.soTienHoanDuKien)}</strong>
+                                    </div>
+                                    {d.ngayXacNhanHoanTien && <div style={{ background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 10, padding: "12px 16px" }}>
+                                        <div style={{ color: "#166534", fontSize: 12 }}>Đã xác nhận hoàn tiền</div>
+                                        <strong>{new Date(d.ngayXacNhanHoanTien).toLocaleString("vi-VN")}</strong>
+                                    </div>}
+                                </div>
+
                                 <div
                                     style={{
                                         display: "flex",
@@ -1568,19 +1645,8 @@ export default function Returns({
                                                 const next = e.target.value;
 
                                                 if (next) {
-                                                    await changeStatus(d, next);
-
-                                                    setDetailRequest(
-                                                        (current) =>
-                                                            current
-                                                                ? {
-                                                                    ...current,
-                                                                    trangThai:
-                                                                    next,
-                                                                }
-                                                                : current
-                                                    );
-
+                                                    const updated = await changeStatus(d, next);
+                                                    if (updated) setDetailRequest(updated);
                                                     e.target.value = "";
                                                 }
                                             }}
@@ -1594,13 +1660,11 @@ export default function Returns({
                                                 Cập nhật trạng thái
                                             </option>
 
-                                            {Object.entries(statusText).map(
-                                                ([k, v]) => (
-                                                    <option key={k} value={k}>
-                                                        {v}
-                                                    </option>
-                                                )
-                                            )}
+                                            {availableNextStatuses(d.trangThai).map((k) => (
+                                                <option key={k} value={k}>
+                                                    {statusText[k]}
+                                                </option>
+                                            ))}
                                         </select>
 
                                         <button
@@ -1619,7 +1683,7 @@ export default function Returns({
                     );
                 })()}
 
-            {/* Form lập yêu cầu đổi trả */}
+            {/* Form lập yêu cầu hoàn hàng */}
             {selectedOrder && (
                 <section
                     ref={selectedOrderFormRef}
@@ -1699,24 +1763,15 @@ export default function Returns({
                                     (x) => x.chiTietHoaDonId === id
                                 );
 
-                                const alreadyRequested =
-                                    currentOrderRequests.some(
-                                        (request) =>
-                                            ![
-                                                "TU_CHOI",
-                                                "HOAN_TAT",
-                                            ].includes(
-                                                String(
-                                                    request.trangThai || ""
-                                                ).toUpperCase()
-                                            ) &&
-                                            (request.sanPhamTra || []).some(
-                                                (item) =>
-                                                    Number(
-                                                        item.chiTietHoaDonId
-                                                    ) === Number(id)
-                                            )
-                                    );
+                                const alreadyRequestedQty = currentOrderRequests
+                                    .filter((request) =>
+                                        String(request.trangThai || "").toUpperCase() !== "TU_CHOI"
+                                    )
+                                    .flatMap((request) => request.sanPhamTra || [])
+                                    .filter((item) => Number(item.chiTietHoaDonId) === Number(id))
+                                    .reduce((sum, item) => sum + Number(item.soLuong || 0), 0);
+                                const remainingQty = Math.max(0, Number(line.soLuong || 0) - alreadyRequestedQty);
+                                const alreadyRequested = remainingQty <= 0;
 
                                 return (
                                     <label
@@ -1761,12 +1816,15 @@ export default function Returns({
 
                                                 {alreadyRequested && (
                                                     <small className="returns-already-requested">
-                                                        Đã có yêu cầu đổi trả
+                                                        Đã yêu cầu/hoàn {alreadyRequestedQty}/{line.soLuong || 0}
                                                     </small>
                                                 )}
 
                                                 <small>
                                                     {getLineVariant(line)}
+                                                </small>
+                                                <small>
+                                                    Còn được phép hoàn: {remainingQty} / {line.soLuong || 0}
                                                 </small>
 
                                                 <small>
@@ -1789,7 +1847,7 @@ export default function Returns({
                                             <input
                                                 type="number"
                                                 min="1"
-                                                max={line.soLuong || 1}
+                                                max={remainingQty || 1}
                                                 value={
                                                     selectedLines.find(
                                                         (x) =>
@@ -1913,25 +1971,34 @@ export default function Returns({
 
                                     <input
                                         type="file"
-                                        accept="image/*"
+                                        accept="image/jpeg,image/png,image/webp"
                                         multiple
-                                        onChange={(e) =>
-                                            setImages(
-                                                Array.from(
-                                                    e.target.files || []
-                                                )
-                                                    .slice(0, 5)
-                                                    .map((f) => ({
-                                                        tenFile: f.name,
-                                                        dataUrl: "",
-                                                    }))
-                                            )
-                                        }
+                                        onChange={async (e) => {
+                                            const files = Array.from(e.target.files || []).slice(0, 5);
+                                            const invalidType = files.find((file) => !["image/jpeg", "image/png", "image/webp"].includes(file.type));
+                                            if (invalidType) {
+                                                setError(`Ảnh ${invalidType.name} không đúng định dạng. Chỉ hỗ trợ JPG, PNG hoặc WEBP.`);
+                                                e.target.value = "";
+                                                return;
+                                            }
+                                            const oversized = files.find((file) => file.size > 2 * 1024 * 1024);
+                                            if (oversized) {
+                                                setError(`Ảnh ${oversized.name} vượt quá 2MB. Vui lòng chọn ảnh nhỏ hơn.`);
+                                                e.target.value = "";
+                                                return;
+                                            }
+                                            try {
+                                                const loaded = await Promise.all(files.map(readImageFile));
+                                                setImages(loaded);
+                                                setError("");
+                                            } catch (err) {
+                                                setError(err.message || "Không đọc được ảnh minh chứng.");
+                                            }
+                                        }}
                                     />
 
                                     <small style={{ color: "#667085" }}>
-                                        {images.length} ảnh đã chọn. Cần bổ
-                                        sung API upload ảnh để lưu file thực tế.
+                                        {images.length} ảnh đã chọn (tối đa 2MB/ảnh). Ảnh sẽ được lưu kèm yêu cầu hoàn hàng.
                                     </small>
                                 </div>
 

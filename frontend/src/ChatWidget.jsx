@@ -8,7 +8,7 @@ const POLL_CLOSED_MS = 15000;
 const QUICK_REPLIES = [
     "Giày dưới 2 triệu",
     "Phí vận chuyển",
-    "Chính sách đổi trả",
+    "Chính sách hoàn hàng",
     "Khuyến mãi",
     "Gặp nhân viên",
 ];
@@ -16,7 +16,7 @@ const QUICK_REPLIES_LOGGED_IN = [
     "Đơn hàng của tôi",
     "Giày dưới 2 triệu",
     "Phí vận chuyển",
-    "Chính sách đổi trả",
+    "Chính sách hoàn hàng",
     "Gặp nhân viên",
 ];
 
@@ -25,7 +25,7 @@ const GUEST_GREETING = {
     nguoiGui: "BOT",
     noiDung:
         "Xin chào! Mình là trợ lý ảo của FShop 👟\n" +
-        "Bạn có thể hỏi về giá sản phẩm, vận chuyển, đổi trả, size...\n" +
+        "Bạn có thể hỏi về giá sản phẩm, vận chuyển, hoàn hàng, size...\n" +
         "Đăng nhập để nhắn tin trực tiếp với nhân viên nhé!",
     ngayGui: new Date().toISOString(),
     sanPhams: [],
