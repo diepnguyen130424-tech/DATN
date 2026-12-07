@@ -28,8 +28,14 @@ public class AdminDanhGiaResponse {
     private int soDangAn;
     /** Số đánh giá shop chưa phản hồi */
     private int soChuaPhanHoi;
-    /** Danh sách sau khi áp dụng đủ bộ lọc */
+    /** Danh sách của trang hiện tại, sau khi áp dụng đủ bộ lọc */
     private List<Item> danhGias;
+    /** Trang hiện tại (từ 1) */
+    private int trang;
+    /** Tổng số trang của kết quả đã lọc */
+    private int tongTrang;
+    /** Tổng số đánh giá sau khi lọc đủ điều kiện (trước khi cắt trang) */
+    private int tongKetQua;
 
     @Data
     @NoArgsConstructor

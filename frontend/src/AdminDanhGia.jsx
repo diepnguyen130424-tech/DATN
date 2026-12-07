@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { anhUrl } from "./CatalogCrud";
+import { CompactPager } from "./HoaDonShared";
+import { TOI_DA_TU, catTu, demTu } from "./textLimit";
 import "./AdminDanhGia.css";
 
 const API = "http://localhost:8080/api";
+const SO_DONG_MOI_TRANG = 5;
 
 const TRANG_THAI_LOC = [
     { value: "ALL", label: "Tất cả trạng thái" },
@@ -38,7 +41,7 @@ function Sao({ value, size = 16 }) {
     );
 }
 
-function TheDanhGia({ item, onDoiTrangThai, onPhanHoi, onSaoChep }) {
+function TheDanhGia({ item, onDoiTrangThai, onPhanHoi, onSaoChep, choPhepAn }) {
     const [moPhanHoi, setMoPhanHoi] = useState(false);
     const [noiDungPH, setNoiDungPH] = useState(item.phanHoi || "");
     const [dangLuu, setDangLuu] = useState(false);
@@ -48,8 +51,11 @@ function TheDanhGia({ item, onDoiTrangThai, onPhanHoi, onSaoChep }) {
     const sdt = item.soDienThoai || "";
     const sdtDon = item.soDienThoaiDonHang || "";
 
+    const soTu = demTu(noiDungPH);
+    const quaGioiHan = soTu > TOI_DA_TU;
+
     const guiPhanHoi = async () => {
-        if (!noiDungPH.trim()) return;
+        if (!noiDungPH.trim() || quaGioiHan) return;
         setDangLuu(true);
         const ok = await onPhanHoi(item.id, noiDungPH.trim());
         setDangLuu(false);
@@ -105,15 +111,21 @@ function TheDanhGia({ item, onDoiTrangThai, onPhanHoi, onSaoChep }) {
                     <div className="adg-reply-form">
                         <textarea
                             value={noiDungPH}
-                            onChange={(e) => setNoiDungPH(e.target.value)}
+                            onChange={(e) => {
+                                const v = e.target.value;
+                                // Gõ/dán quá 150 từ thì tự cắt, không cho vượt giới hạn
+                                setNoiDungPH(demTu(v) > TOI_DA_TU ? catTu(v, TOI_DA_TU) : v);
+                            }}
                             placeholder="Nhập nội dung phản hồi khách hàng..."
                             rows={3}
-                            maxLength={1000}
                             autoFocus
                         />
+                        <div className={`adg-word-count ${soTu >= TOI_DA_TU ? "full" : ""}`}>
+                            {soTu}/{TOI_DA_TU} từ
+                        </div>
                         <div className="adg-reply-actions">
                             <button type="button" className="adg-btn" onClick={() => setMoPhanHoi(false)} disabled={dangLuu}>Hủy</button>
-                            <button type="button" className="adg-btn primary" onClick={guiPhanHoi} disabled={dangLuu || !noiDungPH.trim()}>
+                            <button type="button" className="adg-btn primary" onClick={guiPhanHoi} disabled={dangLuu || !noiDungPH.trim() || quaGioiHan}>
                                 {dangLuu ? "Đang lưu..." : "Gửi phản hồi"}
                             </button>
                         </div>
@@ -126,9 +138,11 @@ function TheDanhGia({ item, onDoiTrangThai, onPhanHoi, onSaoChep }) {
                             {item.phanHoi ? "Sửa phản hồi" : "Phản hồi"}
                         </button>
                     )}
-                    <button type="button" className="adg-btn" onClick={() => onDoiTrangThai(item.id, an)}>
-                        {an ? "Hiện đánh giá" : "Ẩn đánh giá"}
-                    </button>
+                    {choPhepAn && (
+                        <button type="button" className="adg-btn" onClick={() => onDoiTrangThai(item.id, an)}>
+                            {an ? "Hiện đánh giá" : "Ẩn đánh giá"}
+                        </button>
+                    )}
                 </footer>
             </div>
 
@@ -190,7 +204,9 @@ function TheDanhGia({ item, onDoiTrangThai, onPhanHoi, onSaoChep }) {
     );
 }
 
-export default function AdminDanhGia() {
+// vaiTro = "NHAN_VIEN": nhân viên xem + phản hồi khách; chỉ admin mới được ẩn/hiện đánh giá.
+export default function AdminDanhGia({ vaiTro = "ADMIN" }) {
+    const choPhepAn = vaiTro !== "NHAN_VIEN";
     const [data, setData] = useState(null);
     const [dangTai, setDangTai] = useState(true);
     const [loi, setLoi] = useState("");
@@ -200,6 +216,7 @@ export default function AdminDanhGia() {
     const [trangThai, setTrangThai] = useState("ALL");
     const [tuKhoa, setTuKhoa] = useState("");
     const [tuKhoaDaGo, setTuKhoaDaGo] = useState("");
+    const [trang, setTrang] = useState(1);
 
     const reqId = useRef(0);
     const timerTb = useRef(null);
@@ -226,11 +243,15 @@ export default function AdminDanhGia() {
             if (soSao) params.set("soSao", String(soSao));
             if (trangThai !== "ALL") params.set("trangThai", trangThai);
             if (tuKhoaDaGo) params.set("keyword", tuKhoaDaGo);
+            params.set("trang", String(trang));
+            params.set("kichThuoc", String(SO_DONG_MOI_TRANG));
             const res = await fetch(`${API}/danh-gia/admin?${params.toString()}`);
             if (!res.ok) throw new Error(await docLoi(res, "Không tải được danh sách đánh giá"));
             const json = await res.json();
             if (id !== reqId.current) return; // đã có yêu cầu mới hơn
             setData(json);
+            // Trang hiện tại không còn dữ liệu (vd. vừa ẩn mục cuối của trang) -> máy chủ trả về trang gần nhất
+            if (json.trang && json.trang !== trang) setTrang(json.trang);
             setLoi("");
         } catch (e) {
             if (id !== reqId.current) return;
@@ -238,7 +259,7 @@ export default function AdminDanhGia() {
         } finally {
             if (id === reqId.current) setDangTai(false);
         }
-    }, [soSao, trangThai, tuKhoaDaGo]);
+    }, [soSao, trangThai, tuKhoaDaGo, trang]);
 
     useEffect(() => {
         // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -288,6 +309,14 @@ export default function AdminDanhGia() {
         { value: 0, label: "Tất cả", count: data?.tongSo ?? 0 },
         ...[5, 4, 3, 2, 1].map((n) => ({ value: n, label: `${n} sao`, count: phanBo[n] ?? 0, sao: true })),
     ];
+    const tongTrang = data?.tongTrang ?? 1;
+    const tongKetQua = data?.tongKetQua ?? 0;
+    const tuMuc = tongKetQua === 0 ? 0 : (trang - 1) * SO_DONG_MOI_TRANG + 1;
+    const denMuc = (trang - 1) * SO_DONG_MOI_TRANG + danhGias.length;
+    const doiTrang = (p) => {
+        setTrang(p);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+    };
     const dangLoc = soSao !== 0 || trangThai !== "ALL" || tuKhoaDaGo !== "";
 
     return (
@@ -331,7 +360,7 @@ export default function AdminDanhGia() {
                             aria-selected={soSao === c.value}
                             key={c.value}
                             className={`adg-chip ${soSao === c.value ? "active" : ""}`}
-                            onClick={() => setSoSao(c.value)}
+                            onClick={() => { setSoSao(c.value); setTrang(1); }}
                         >
                             {c.sao && <span className="adg-chip-star">★</span>}
                             {c.label}
@@ -343,18 +372,18 @@ export default function AdminDanhGia() {
                     <input
                         type="search"
                         value={tuKhoa}
-                        onChange={(e) => setTuKhoa(e.target.value)}
+                        onChange={(e) => { setTuKhoa(e.target.value); setTrang(1); }}
                         placeholder="Tìm sản phẩm, tên khách, SĐT, tài khoản, mã đơn..."
                         aria-label="Tìm kiếm đánh giá"
                     />
-                    <select value={trangThai} onChange={(e) => setTrangThai(e.target.value)} aria-label="Lọc theo trạng thái">
+                    <select value={trangThai} onChange={(e) => { setTrangThai(e.target.value); setTrang(1); }} aria-label="Lọc theo trạng thái">
                         {TRANG_THAI_LOC.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
                     </select>
                     {dangLoc && (
                         <button
                             type="button"
                             className="adg-btn"
-                            onClick={() => { setSoSao(0); setTrangThai("ALL"); setTuKhoa(""); }}
+                            onClick={() => { setSoSao(0); setTrangThai("ALL"); setTuKhoa(""); setTrang(1); }}
                         >
                             Xóa lọc
                         </button>
@@ -369,7 +398,7 @@ export default function AdminDanhGia() {
             )}
 
             <div className="adg-result-count">
-                {data ? `Hiển thị ${danhGias.length} đánh giá${soSao ? ` · ${soSao} sao` : ""}` : ""}
+                {data ? `Hiển thị ${tuMuc}–${denMuc} / ${tongKetQua} đánh giá${soSao ? ` · ${soSao} sao` : ""}` : ""}
             </div>
 
             {dangTai && !data && <div className="adg-empty">Đang tải đánh giá...</div>}
@@ -388,9 +417,12 @@ export default function AdminDanhGia() {
                         onDoiTrangThai={doiTrangThai}
                         onPhanHoi={guiPhanHoi}
                         onSaoChep={saoChepSdt}
+                        choPhepAn={choPhepAn}
                     />
                 ))}
             </div>
+
+            <CompactPager page={trang} totalPages={tongTrang} onPageChange={doiTrang} />
 
             {thongBao && <div className="adg-toast" role="status">{thongBao}</div>}
         </div>

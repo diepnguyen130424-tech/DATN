@@ -30,7 +30,10 @@ import java.util.stream.Collectors;
 public class DanhGiaService {
 
     private static final int TOI_DA_ANH = 5;
-    private static final int TOI_DA_KY_TU = 150;
+    /** Nội dung đánh giá / phản hồi tối đa 150 từ */
+    private static final int TOI_DA_TU = 150;
+    private static final int TRANG_MAC_DINH_KICH_THUOC = 5;
+    private static final int TRANG_TOI_DA_KICH_THUOC = 50;
 
     private final DanhGiaRepository danhGiaRepository;
     private final ChiTietHoaDonRepository chiTietHoaDonRepository;
@@ -48,9 +51,9 @@ public class DanhGiaService {
         }
 
         String noiDung = req.getNoiDung() == null ? "" : req.getNoiDung().trim();
-        if (noiDung.length() > TOI_DA_KY_TU) {
+        if (demTu(noiDung) > TOI_DA_TU) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Nội dung đánh giá tối đa " + TOI_DA_KY_TU + " ký tự");
+                    "Nội dung đánh giá không được quá " + TOI_DA_TU + " từ");
         }
 
         List<String> anh = req.getHinhAnh() == null ? List.of() : req.getHinhAnh().stream()
@@ -157,6 +160,10 @@ public class DanhGiaService {
         if (text.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Nội dung phản hồi không được để trống");
         }
+        if (demTu(text) > TOI_DA_TU) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Nội dung phản hồi không được quá " + TOI_DA_TU + " từ");
+        }
         dg.setPhanHoi(text);
         dg.setNgayPhanHoi(LocalDateTime.now());
         return toResponse(danhGiaRepository.save(dg));
@@ -178,7 +185,8 @@ public class DanhGiaService {
     // kèm thông tin tài khoản khách để liên hệ lại
     // ---------------------------------------------------------
     @Transactional(readOnly = true)
-    public AdminDanhGiaResponse danhSachAdmin(Integer soSao, String trangThai, String keyword) {
+    public AdminDanhGiaResponse danhSachAdmin(Integer soSao, String trangThai, String keyword,
+                                              Integer trang, Integer kichThuoc) {
         if (soSao != null && (soSao < 1 || soSao > 5)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Số sao phải từ 1 đến 5");
         }
@@ -212,7 +220,17 @@ public class DanhGiaService {
                 .filter(it -> soSao.equals(it.getSoSao()))
                 .collect(Collectors.toList());
 
-        return new AdminDanhGiaResponse(tb, nen.size(), phanBo, soAn, chuaPhanHoi, ketQua);
+        // Phân trang (trang đánh số từ 1)
+        int size = kichThuoc == null ? TRANG_MAC_DINH_KICH_THUOC
+                : Math.max(1, Math.min(kichThuoc, TRANG_TOI_DA_KICH_THUOC));
+        int tongKetQua = ketQua.size();
+        int tongTrang = Math.max(1, (int) Math.ceil(tongKetQua / (double) size));
+        int trangHienTai = Math.max(1, Math.min(trang == null ? 1 : trang, tongTrang));
+        int tu = (trangHienTai - 1) * size;
+        List<AdminDanhGiaResponse.Item> trangDuLieu = ketQua.subList(tu, Math.min(tu + size, tongKetQua));
+
+        return new AdminDanhGiaResponse(tb, nen.size(), phanBo, soAn, chuaPhanHoi,
+                new ArrayList<>(trangDuLieu), trangHienTai, tongTrang, tongKetQua);
     }
 
     private AdminDanhGiaResponse.Item toAdminItem(DanhGia d) {
@@ -263,6 +281,13 @@ public class DanhGiaService {
             if (boDau(t).contains(kw)) return true;
         }
         return false;
+    }
+
+    /** Đếm số từ (các cụm ký tự cách nhau bởi khoảng trắng) */
+    private int demTu(String s) {
+        if (s == null) return 0;
+        String t = s.trim();
+        return t.isEmpty() ? 0 : t.split("\\s+").length;
     }
 
     /** Chữ thường + bỏ dấu tiếng Việt để tìm kiếm "giay" ra "Giày" */

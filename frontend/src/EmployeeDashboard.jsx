@@ -9,6 +9,7 @@ const AdminKho = lazy(() => import("./AdminKho"));
 const AdminVoucher = lazy(() => import("./AdminVoucher"));
 const AdminKhuyenMai = lazy(() => import("./AdminKhuyenMai"));
 const AdminDanhMuc = lazy(() => import("./AdminDanhMuc"));
+const AdminDanhGia = lazy(() => import("./AdminDanhGia"));
 const AdminThuongHieu = lazy(() => import("./AdminThuongHieu"));
 const AdminKichCo = lazy(() => import("./AdminKichCo"));
 const AdminMauSac = lazy(() => import("./AdminMauSac"));
@@ -82,6 +83,7 @@ const MENU = [
     {id: "hoa-don", icon: "▧", label: "Hóa đơn"},
     {id: "tra-hang", icon: "↩", label: "Đổi trả hàng"},
     {id: "khach-hang", icon: "◎", label: "Khách hàng"},
+    {id: "danh-gia", icon: "★", label: "Đánh giá"},
     {id: "phan-hoi", icon: "✉", label: "Phản hồi khách hàng"},
     // {id: "nhan-vien", icon: "♙", label: "Quản lý nhân viên"},
 ];
@@ -952,6 +954,7 @@ export default function EmployeeDashboard({
                         {activeMenu === "san-pham" && <AdminProducts />}
                         {activeMenu === "kho" && <AdminKho />}
                         {activeMenu === "danh-muc" && <AdminDanhMuc />}
+                        {activeMenu === "danh-gia" && <AdminDanhGia vaiTro="NHAN_VIEN" />}
                         {activeMenu === "thuong-hieu" && <AdminThuongHieu />}
                         {activeMenu === "kich-co" && <AdminKichCo />}
                         {activeMenu === "mau-sac" && <AdminMauSac />}

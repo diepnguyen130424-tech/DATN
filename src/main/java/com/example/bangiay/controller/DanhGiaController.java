@@ -50,15 +50,17 @@ public class DanhGiaController {
 
     /**
      * ADMIN: danh sách đánh giá đầy đủ kèm thông tin liên hệ khách.
-     * ?soSao=1..5 (tùy chọn) &trangThai=HIEN|AN|ALL (tùy chọn) &keyword=... (tùy chọn)
+     * ?soSao=1..5 (tùy chọn) &trangThai=HIEN|AN|ALL (tùy chọn) &keyword=... (tùy chọn) &trang=1.. &kichThuoc=5 (phân trang)
      */
     @GetMapping("/admin")
     public ResponseEntity<AdminDanhGiaResponse> danhSachAdmin(
             @RequestParam(required = false) Integer soSao,
             @RequestParam(required = false) String trangThai,
-            @RequestParam(required = false) String keyword
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false, defaultValue = "1") Integer trang,
+            @RequestParam(required = false, defaultValue = "5") Integer kichThuoc
     ) {
-        return ResponseEntity.ok(danhGiaService.danhSachAdmin(soSao, trangThai, keyword));
+        return ResponseEntity.ok(danhGiaService.danhSachAdmin(soSao, trangThai, keyword, trang, kichThuoc));
     }
 
     /** Shop phản hồi đánh giá. Body: { "noiDung": "..." } */
