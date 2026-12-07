@@ -49,6 +49,15 @@ public interface HoaDonRepository extends JpaRepository<HoaDon, Long>, JpaSpecif
 
     List<HoaDon> findByKhachHang_Id(Long khachHangId);
 
+    // Dong bo tang dan: chi lay hoa don moi tao hoac duoc cap nhat sau moc thoi gian.
+    @Query("SELECT h FROM HoaDon h WHERE h.khachHang.id = :khachHangId " +
+            "AND ((h.ngayCapNhat IS NOT NULL AND h.ngayCapNhat > :since) " +
+            "OR (h.ngayLap IS NOT NULL AND h.ngayLap > :since)) " +
+            "ORDER BY h.ngayLap DESC, h.id DESC")
+    List<HoaDon> findUpdatedByKhachHangSince(
+            @Param("khachHangId") Long khachHangId,
+            @Param("since") LocalDateTime since);
+
     List<HoaDon> findByNhanVien_Id(Long nhanVienId);
 
     List<HoaDon> findByTrangThai(String trangThai);

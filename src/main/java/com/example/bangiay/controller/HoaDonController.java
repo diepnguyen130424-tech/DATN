@@ -74,6 +74,15 @@ public class HoaDonController {
         );
     }
 
+    // Dong bo tang dan cho trang don hang cua khach.
+    @GetMapping("/khach-hang/{khachHangId}/dong-bo")
+    public ResponseEntity<List<HoaDon>> dongBoDonHang(
+            @PathVariable Long khachHangId,
+            @RequestParam java.time.LocalDateTime since
+    ) {
+        return ResponseEntity.ok(hoaDonService.getDonHangCapNhat(khachHangId, since));
+    }
+
     @GetMapping("/nhan-vien/{nhanVienId}")
     public ResponseEntity<List<HoaDon>> getByNhanVien(
             @PathVariable Long nhanVienId

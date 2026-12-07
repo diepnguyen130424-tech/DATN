@@ -36,17 +36,42 @@ public class KhoService {
 
     @Transactional
     public List<TonKhoResponse> getTonKho(String keyword, String trangThai) {
-        List<TonKho> list = tonKhoRepository.findAll();
+        // Danh sách tồn phải bám theo các biến thể đang hoạt động, không lấy toàn bộ
+        // ton_kho vì bảng này còn giữ SKU cũ để bảo toàn lịch sử giao dịch.
+        List<SanPhamChiTiet> variants = sanPhamChiTietRepository.findAllWithRelations();
+        List<TonKho> tonKhoRows = tonKhoRepository.findAll();
+        java.util.Map<Long, TonKho> tonTheoSpct = tonKhoRows.stream()
+                .filter(t -> t.getSanPhamChiTiet() != null)
+                .collect(java.util.stream.Collectors.toMap(
+                        t -> t.getSanPhamChiTiet().getId(), t -> t, (a, b) -> a));
+        Kho khoMacDinh = khoRepository.findByMaKho("KHO01")
+                .orElseGet(() -> khoRepository.findAll().stream().findFirst().orElse(null));
         String key = keyword == null ? "" : keyword.trim().toLowerCase();
 
-        return list.stream()
+        return variants.stream()
+                .filter(this::isVariantActive)
+                .map(spct -> toTonKhoResponse(spct, tonTheoSpct.get(spct.getId()), khoMacDinh))
                 .filter(t -> key.isEmpty() || matches(t, key))
-                .map(this::toTonKhoResponse)
                 .filter(t -> trangThai == null || trangThai.isBlank()
                         || t.trangThai().equalsIgnoreCase(trangThai))
                 .sorted(Comparator.comparing(TonKhoResponse::tenSanPham,
                         String.CASE_INSENSITIVE_ORDER))
                 .toList();
+    }
+
+    private boolean isVariantActive(SanPhamChiTiet spct) {
+        if (spct == null || spct.getSanPham() == null) return false;
+        String variantStatus = spct.getTrangThai();
+        String productStatus = spct.getSanPham().getTrangThai();
+        return !"INACTIVE".equalsIgnoreCase(variantStatus)
+                && !"DA_XOA".equalsIgnoreCase(productStatus);
+    }
+
+    private boolean matches(TonKhoResponse t, String key) {
+        return contains(t.maSku(), key)
+                || contains(t.tenSanPham(), key)
+                || contains(t.kichCo(), key)
+                || contains(t.mauSac(), key);
     }
 
     @Transactional
@@ -63,15 +88,6 @@ public class KhoService {
                 .toList();
 
         return new KhoOverviewResponse(tongTon, sapHet, het, dangCo, canNhapThem);
-    }
-
-    private boolean matches(TonKho t, String key) {
-        SanPhamChiTiet spct = t.getSanPhamChiTiet();
-        return contains(spct.getMaSku(), key)
-                || contains(spct.getSanPham().getMaSanPham(), key)
-                || contains(spct.getSanPham().getTenSanPham(), key)
-                || contains(spct.getKichCo().getTenKichCo(), key)
-                || contains(spct.getMauSac().getTenMau(), key);
     }
 
     private boolean contains(String value, String key) {
@@ -350,17 +366,18 @@ public class KhoService {
         );
     }
 
-    private TonKhoResponse toTonKhoResponse(TonKho t) {
-        SanPhamChiTiet spct = t.getSanPhamChiTiet();
+    private TonKhoResponse toTonKhoResponse(SanPhamChiTiet spct, TonKho t, Kho khoMacDinh) {
         int ton = safe(spct.getSoLuongTon());
-        int min = safe(t.getMucTonToiThieu());
+        int soLuongDat = t == null ? 0 : safe(t.getSoLuongDat());
+        int min = t == null ? 5 : safe(t.getMucTonToiThieu());
+        int max = t == null ? 100 : safe(t.getMucTonToiDa());
 
         String status = ton == 0 ? "HET_HANG" : ton <= min ? "SAP_HET" : "CON_HANG";
 
         return new TonKhoResponse(
-                t.getId(),
-                t.getKho().getId(),
-                t.getKho().getMaKho(),
+                t == null ? null : t.getId(),
+                t != null && t.getKho() != null ? t.getKho().getId() : (khoMacDinh == null ? null : khoMacDinh.getId()),
+                t != null && t.getKho() != null ? t.getKho().getMaKho() : (khoMacDinh == null ? null : khoMacDinh.getMaKho()),
                 spct.getId(),
                 spct.getMaSku(),
                 spct.getSanPham().getId(),
@@ -369,10 +386,10 @@ public class KhoService {
                 spct.getMauSac().getTenMau(),
                 spct.getSanPham().getHinhAnh(),
                 ton,
-                safe(t.getSoLuongDat()),
-                Math.max(0, ton - safe(t.getSoLuongDat())),
+                soLuongDat,
+                Math.max(0, ton - soLuongDat),
                 min,
-                safe(t.getMucTonToiDa()),
+                max,
                 status
         );
     }

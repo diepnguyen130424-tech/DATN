@@ -4671,6 +4671,42 @@ ${invoiceHtml.outerHTML}
                     </div>
                     <aside className="cart-summary">
                         <h2>Tóm tắt đơn hàng</h2>
+                        <div className="checkout-summary-products" aria-label="Sản phẩm trong đơn hàng">
+                            {gioHang.map((item) => {
+                                const { gia, giaGoc, km } = tinhGiaItem(item, khuyenMaiActive);
+                                const tenSanPham = item.sanPham?.tenSanPham || item.sanPham?.ten || "Sản phẩm";
+                                const tenSize = item.chiTiet?.kichCo?.tenKichCo || item.chiTiet?.kichCo?.kichCo || "";
+                                const tenMau = item.chiTiet?.mauSac?.tenMau || "";
+                                const maSanPham = item.sanPham?.maSanPham || item.sanPham?.maSP || "";
+                                return (
+                                    <article className="checkout-summary-product" key={item.variantId || item.id}>
+                                        <img
+                                            className="checkout-summary-product-image"
+                                            src={layAnhTheoMau(item.sanPham, tenMau)}
+                                            alt={tenSanPham}
+                                            onError={anhLoi}
+                                        />
+                                        <div className="checkout-summary-product-info">
+                                            <strong className="checkout-summary-product-name" title={tenSanPham}>{tenSanPham}</strong>
+                                            {maSanPham && <span className="checkout-summary-product-meta">Mã: {maSanPham}</span>}
+                                            {(tenSize || tenMau) && (
+                                                <span className="checkout-summary-product-meta">
+                                                    {[tenSize && `Size ${tenSize}`, tenMau && `Màu ${tenMau}`].filter(Boolean).join(" · ")}
+                                                </span>
+                                            )}
+                                            <span className="checkout-summary-product-meta">Số lượng: {Number(item.soLuong || 0)}</span>
+                                            <div className="checkout-summary-product-price">
+                                                <strong>{formatGia(gia)}</strong>
+                                                {km && <del>{formatGia(giaGoc)}</del>}
+                                            </div>
+                                            <span className="checkout-summary-product-subtotal">
+                                                Thành tiền: {formatGia(gia * Number(item.soLuong || 0))}
+                                            </span>
+                                        </div>
+                                    </article>
+                                );
+                            })}
+                        </div>
                         <div className="summary-line"><span>Số sản phẩm</span><strong>{gioHang.reduce((t, i) => t + i.soLuong, 0)}</strong></div>
                         <div className="summary-line"><span>Tạm tính</span><strong>{formatGia(tongTienSale)}</strong></div>
                         <div className="summary-line">
@@ -5074,6 +5110,25 @@ function OrderHistory({ taiKhoan, setPage, onRequestReturn }) {
 
     const getOrderId = (order) => order?.id ?? order?.hoaDonId ?? order?.maHoaDon;
     const getOrderCode = (order) => order?.maHoaDon || `#${order?.id ?? ""}`;
+
+    // Chỉ lấy mã voucher đã được lưu trên hóa đơn để HIỂN THỊ.
+    // Không can thiệp vào tiền giảm, phí vận chuyển hay tổng thanh toán.
+    const getVoucherCode = (order) => {
+        const codes = [
+            order?.voucherMa, // Trường snapshot voucher từ entity HoaDon ở Backend
+            order?.voucher?.maVoucher,
+            order?.voucher?.maGiamGia,
+            order?.maVoucher,
+            order?.maGiamGia,
+            order?.voucherFreeship?.maVoucher,
+            order?.voucherFreeship?.maGiamGia,
+        ]
+            .map((code) => String(code ?? "").trim())
+            .filter(Boolean);
+
+        return [...new Set(codes)].join(" + ") || "Không sử dụng";
+    };
+
     const getTotal = (order) => Number(order?.tongThanhToan ?? order?.tongTienSauGiam ?? order?.tongTienHang ?? 0);
 
     const formatDate = (value) => {
@@ -5226,18 +5281,49 @@ function OrderHistory({ taiKhoan, setPage, onRequestReturn }) {
 
     const loadOrders = async (keepSelected = false) => {
         if (!khachHangId) { setOrders([]); setLoading(false); return; }
-        setLoading(true); setError("");
+
+        const cacheKey = `fshop_orders_${khachHangId}`;
+        let cachedOrders = [];
+        let cachedSyncAt = null;
         try {
-            const response = await fetch(`${API}/hoa-don/khach-hang/${khachHangId}`);
+            const cached = JSON.parse(localStorage.getItem(cacheKey) || "null");
+            if (Array.isArray(cached?.orders)) {
+                cachedOrders = cached.orders;
+                cachedSyncAt = cached.syncAt || null;
+                setOrders(cachedOrders);
+                setLoading(false); // Co du lieu cache thi hien thi ngay, khong doi API.
+            } else {
+                setLoading(true);
+            }
+        } catch { setLoading(true); }
+        setError("");
+
+        try {
+            // Moc thoi gian truoc request, tru hao 1 giay de tranh bo sot cap nhat cung thoi diem.
+            const requestStarted = new Date(Date.now() - 1000);
+            const toLocalDateTime = (date) => {
+                const pad = (n) => String(n).padStart(2, "0");
+                return `${date.getFullYear()}-${pad(date.getMonth()+1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+            };
+            const url = cachedSyncAt
+                ? `${API}/hoa-don/khach-hang/${khachHangId}/dong-bo?since=${encodeURIComponent(cachedSyncAt)}`
+                : `${API}/hoa-don/khach-hang/${khachHangId}`;
+            const response = await fetch(url);
             if (!response.ok) throw new Error("Không thể tải danh sách đơn hàng");
             const data = await response.json();
-            const list = Array.isArray(data) ? data : Array.isArray(data?.content) ? data.content : [];
+            const updates = Array.isArray(data) ? data : Array.isArray(data?.content) ? data.content : [];
+            const byId = new Map(cachedOrders.map((item) => [String(getOrderId(item)), item]));
+            updates.forEach((item) => byId.set(String(getOrderId(item)), item));
+            const list = Array.from(byId.values()).filter((item) => getOrderId(item));
             list.sort((a, b) => {
                 const da = new Date(a?.ngayLap || a?.ngayTao || 0).getTime();
                 const db = new Date(b?.ngayLap || b?.ngayTao || 0).getTime();
                 return db - da;
             });
             setOrders(list);
+            try { localStorage.setItem(cacheKey, JSON.stringify({ orders: list, syncAt: toLocalDateTime(requestStarted) })); } catch (storageError) {
+                console.warn("Không thể lưu cache đơn hàng:", storageError);
+            }
             if (keepSelected && selectedOrder) {
                 const selectedId = getOrderId(selectedOrder);
                 const fresh = list.find((item) => String(getOrderId(item)) === String(selectedId));
@@ -5246,7 +5332,8 @@ function OrderHistory({ taiKhoan, setPage, onRequestReturn }) {
             }
         } catch (err) {
             console.error("Lỗi tải đơn hàng:", err);
-            setError(err.message || "Không thể tải đơn hàng");
+            // Co cache thi tiep tuc hien thi du lieu cu va thong bao dong bo that bai nhe.
+            if (!cachedOrders.length) setError(err.message || "Không thể tải đơn hàng");
         } finally { setLoading(false); }
     };
 
@@ -5540,8 +5627,7 @@ function OrderHistory({ taiKhoan, setPage, onRequestReturn }) {
                                                 <div>
                                                     <span>Voucher</span>
                                                     <strong>
-                                                        {selectedOrder.voucher?.maVoucher || selectedOrder.voucher?.maGiamGia ||
-                                                            selectedOrder.maVoucher || selectedOrder.maGiamGia || "Không sử dụng"}
+                                                        {getVoucherCode(selectedOrder)}
                                                     </strong>
                                                 </div>
                                             </div>
@@ -5680,8 +5766,7 @@ function OrderHistory({ taiKhoan, setPage, onRequestReturn }) {
                                                 <div>
                                                     <span>Voucher áp dụng</span>
                                                     <strong>
-                                                        {selectedOrder.voucher?.maVoucher || selectedOrder.voucher?.maGiamGia ||
-                                                            selectedOrder.maVoucher || selectedOrder.maGiamGia || "Không sử dụng"}
+                                                        {getVoucherCode(selectedOrder)}
                                                     </strong>
                                                 </div>
                                                 <div><span>Giảm giá</span><strong>-{formatGia(selectedOrder.tienGiam || 0)}</strong></div>

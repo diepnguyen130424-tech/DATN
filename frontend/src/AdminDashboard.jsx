@@ -263,7 +263,7 @@ const menuItems = [
     { id: "voucher", icon: "◇", label: "Voucher" },
     { id: "khuyen-mai", icon: "✦", label: "Khuyến mãi" },
     { id: "hoa-don", icon: "▧", label: "Hóa đơn" },
-    { id: "doi-tra", icon: "↩", label: "Đổi trả hàng" },
+    { id: "doi-tra", icon: "↩", label: "Hoàn Hàng" },
     { id: "khach-hang", icon: "◎", label: "Khách hàng" },
     { id: "nhan-vien", icon: "♙", label: "Nhân viên" },
 ];
@@ -309,15 +309,20 @@ const TRANSITION_HOA_DON = {
     HOAN_HANG:     [],
 };
 /* ⭐ Lấy danh sách trạng thái được phép chuyển từ trạng thái hiện tại */
-function layTrangThaiChoPhep(trangThaiHienTai) {
+function layTrangThaiChoPhep(trangThaiHienTai, loaiHoaDon) {
     const key = String(trangThaiHienTai || "").trim().toUpperCase();
+    const loai = String(loaiHoaDon || "").trim().toUpperCase();
+    // Đơn online kết thúc quy trình xử lý khi đã giao hàng.
+    if (loai === "ONLINE" && key === "DA_GIAO") return [];
     return TRANSITION_HOA_DON[key] || [];
 }
 
 /* ⭐ Đang ở trạng thái kết thúc (không đổi được nữa)? */
-function laTrangThaiKetThuc(trangThai) {
+function laTrangThaiKetThuc(trangThai, loaiHoaDon) {
     const key = String(trangThai || "").trim().toUpperCase();
-    return key === "DA_THANH_TOAN" || key === "DA_HUY" || key === "HOAN_HANG";
+    const loai = String(loaiHoaDon || "").trim().toUpperCase();
+    return key === "DA_THANH_TOAN" || key === "DA_HUY" || key === "HOAN_HANG"
+        || (loai === "ONLINE" && key === "DA_GIAO");
 }
 const TRANG_THAI_THANH_TOAN = [
     "CHO_THANH_TOAN",
@@ -1542,8 +1547,9 @@ function HoaDonContent({ taiKhoan }) {
                     <div className="hd-section-head"><h3>Xử lý hóa đơn</h3></div>
                     {(() => {
                         const ttHienTai = String(selectedHoaDon.trangThai || "").toUpperCase();
-                        const dsChoPhep = layTrangThaiChoPhep(ttHienTai);
-                        const ketThuc = laTrangThaiKetThuc(ttHienTai);
+                        const loaiHoaDon = String(selectedHoaDon.loaiHoaDon || "").trim().toUpperCase();
+                        const dsChoPhep = layTrangThaiChoPhep(ttHienTai, loaiHoaDon);
+                        const ketThuc = laTrangThaiKetThuc(ttHienTai, loaiHoaDon);
                         // 🔒 Trạng thái kết thúc → không cho đổi
                         if (ketThuc) {
                             const laHuy = ttHienTai === "DA_HUY" || ttHienTai === "HOAN_HANG";
@@ -1561,7 +1567,9 @@ function HoaDonContent({ taiKhoan }) {
                                         ? "↩️ Khách không nhận hàng — đã hoàn kho, không thể thay đổi"
                                         : laHuy
                                             ? "❌ Hóa đơn đã bị hủy — không thể thay đổi"
-                                            : "✅ Hóa đơn đã hoàn tất — không thể thay đổi"}
+                                            : loaiHoaDon === "ONLINE" && ttHienTai === "DA_GIAO"
+                                                ? "✅ Đơn online đã giao hàng — hoàn tất xử lý, không cần cập nhật thêm"
+                                                : "✅ Hóa đơn đã hoàn tất — không thể thay đổi"}
                                 </div>
                             );
                         }
