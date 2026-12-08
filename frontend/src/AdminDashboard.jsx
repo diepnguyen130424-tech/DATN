@@ -9,6 +9,7 @@ import AdminThuongHieu from "./AdminThuongHieu";
 import AdminKichCo from "./AdminKichCo";
 import AdminMauSac from "./AdminMauSac";
 import AdminSettings from "./AdminSettings";
+import AdminDanhGia from "./AdminDanhGia";
 import Returns from "./Returns";
 import {
     CompactPager,
@@ -264,6 +265,7 @@ const menuItems = [
     { id: "khuyen-mai", icon: "✦", label: "Khuyến mãi" },
     { id: "hoa-don", icon: "▧", label: "Hóa đơn" },
     { id: "doi-tra", icon: "↩", label: "Hoàn Hàng" },
+    { id: "danh-gia", icon: "★", label: "Đánh giá" },
     { id: "khach-hang", icon: "◎", label: "Khách hàng" },
     { id: "nhan-vien", icon: "♙", label: "Nhân viên" },
 ];
@@ -5096,6 +5098,7 @@ export default function AdminDashboard({ dangXuat, taiKhoan, }) {
                 {activeMenu === "khuyen-mai" && <AdminKhuyenMai />}
                 {activeMenu === "hoa-don" && <HoaDonContent taiKhoan={taiKhoan} />}
                 {activeMenu === "doi-tra" && <Returns mode="admin" />}
+                {activeMenu === "danh-gia" && <AdminDanhGia vaiTro="ADMIN" />}
                 {activeMenu === "thanh-toan" && <ThanhToanContent taiKhoan={taiKhoan} />}
                 {activeMenu === "khach-hang" && <CustomerContent />}
                 {activeMenu === "nhan-vien" && <EmployeeContent />}

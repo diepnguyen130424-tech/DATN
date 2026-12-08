@@ -3,6 +3,7 @@ import "./EmployeeDashboard.css";
 import { EmployeeOverview, ProductsPage } from "./EmployeeOverviewProducts.jsx";
 import EmployeeCounterSale from "./EmployeeCounterSale";
 import EmployeeCustomers from "./EmployeeCustomers";
+import AdminDanhGia from "./AdminDanhGia";
 
 // Chỉ tải phần chat khi nhân viên mở trang phản hồi.
 const EmployeeChat = lazy(() => import("./EmployeeChat"));
