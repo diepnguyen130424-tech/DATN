@@ -2741,6 +2741,81 @@ a {
   font-size: 19px;
 }
 
+/* Danh sách sản phẩm trong phần tóm tắt đơn hàng khi checkout */
+.checkout-summary-products {
+  display: grid;
+  gap: 12px;
+  max-height: 300px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 3px 14px 0;
+  margin: -8px 0 18px;
+  border-bottom: 1px solid #eee;
+}
+
+.checkout-summary-product {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  min-width: 0;
+}
+
+.checkout-summary-product-image {
+  width: 68px;
+  height: 68px;
+  flex: 0 0 68px;
+  object-fit: contain;
+  border: 1px solid #eee;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.checkout-summary-product-info {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+  font-size: 11px;
+}
+
+.checkout-summary-product-name {
+  color: #222;
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.checkout-summary-product-meta {
+  color: #777;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.checkout-summary-product-price {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #d93636;
+  font-size: 12px;
+}
+
+.checkout-summary-product-price del {
+  color: #999;
+  font-size: 10px;
+  font-weight: 400;
+}
+
+.checkout-summary-product-subtotal {
+  color: #555;
+  font-weight: 600;
+}
+
+@media (max-width: 768px) {
+  .checkout-summary-products {
+    max-height: 260px;
+  }
+}
+
 .summary-line,
 .summary-total {
   display: flex;

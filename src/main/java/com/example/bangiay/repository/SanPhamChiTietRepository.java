@@ -39,6 +39,8 @@ public interface SanPhamChiTietRepository extends JpaRepository<SanPhamChiTiet, 
 
     List<SanPhamChiTiet> findByMauSac_Id(Long mauSacId);
 
+    boolean existsByMauSac_Id(Long mauSacId);
+
     Optional<SanPhamChiTiet> findByMaSku(String maSku);
 
     boolean existsByMaSku(String maSku);

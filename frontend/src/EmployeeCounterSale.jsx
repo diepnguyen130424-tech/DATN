@@ -370,7 +370,7 @@ function InvoiceModal({invoice, onClose}) {
 
                     <div className="invoice-footer">
                         <p><strong>Cảm ơn quý khách đã mua hàng!</strong></p>
-                        <p>Hóa đơn chỉ có giá trị trong ngày. Vui lòng giữ hóa đơn để đổi trả trong vòng 7 ngày.</p>
+                        <p>Hóa đơn chỉ có giá trị trong ngày. Vui lòng giữ hóa đơn để hoàn hàng trong vòng 7 ngày.</p>
                     </div>
                 </div>
 
@@ -798,7 +798,8 @@ function VariantPickerModal({open, product, variants, onClose, onConfirm}) {
             <div className="variant-modal" onClick={(e) => e.stopPropagation()}>
                 <div className="variant-modal-header">
                     <img
-                        src={product.hinhAnh || "https://images.unsplash.com/photo-1549298916-b41d501d3772?auto=format&fit=crop&w=300&q=80"}
+                        src={getPosProductImage(product, variants)}
+                        onError={handlePosImageError}
                         alt={product.tenSanPham}
                     />
                     <div>
@@ -862,7 +863,6 @@ function VariantPickerModal({open, product, variants, onClose, onConfirm}) {
 const STORAGE_KEY = "fshop_pos_orders_v1";
 const MAX_TABS = 5;
 const PAGE_SIZE = 40;
-const FALLBACK_IMG = "https://images.unsplash.com/photo-1549298916-b41d501d3772?auto=format&fit=crop&w=600&q=80";
 
 const isSellable = (v) =>
     Number(v?.soLuongTon || 0) > 0 &&
@@ -924,7 +924,91 @@ async function fetchAllVariants(products) {
     return Object.fromEntries(entries);
 }
 
-const ProductCard = memo(function ProductCard({product, stats, onSelect}) {
+
+const API_ORIGIN = "http://localhost:8080";
+const POS_FALLBACK_IMG = "/images/products/01_Nike_trang.jpg";
+
+function normalizePosImageText(value) {
+    return String(value || "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/đ/g, "d")
+        .replace(/Đ/g, "d")
+        .toLowerCase()
+        .trim();
+}
+
+function normalizePosImageUrl(path) {
+    if (!path) return "";
+    const value = String(path).trim();
+    if (/^(https?:|data:|blob:)/i.test(value)) return value;
+    if (value.startsWith("/images/")) return value;
+    return `${API_ORIGIN}${value.startsWith("/") ? "" : "/"}${value}`;
+}
+
+function getPosProductImage(product, variants = []) {
+    const brand = normalizePosImageText(
+        product?.thuongHieu?.tenThuongHieu ||
+        product?.tenThuongHieu ||
+        product?.brand ||
+        ""
+    );
+    const name = normalizePosImageText(product?.tenSanPham || product?.ten || "");
+    const brandKey = ["nike", "puma", "adidas", "converse"].find(
+        (key) => brand.includes(key) || name.includes(key)
+    );
+
+    const activeVariant =
+        variants.find((v) =>
+            ["HOAT_DONG", "ACTIVE"].includes(String(v?.trangThai || "").toUpperCase()) &&
+            v?.mauSac?.tenMau
+        ) ||
+        variants.find((v) => v?.mauSac?.tenMau) ||
+        variants[0] ||
+        null;
+
+    const color = normalizePosImageText(
+        activeVariant?.mauSac?.tenMau ||
+        product?.mauSac?.tenMau ||
+        product?.tenMau ||
+        ""
+    );
+    const isBlack = color.includes("den") || color.includes("black");
+    const isWhite = color.includes("trang") || color.includes("white");
+
+    const localImages = {
+        nike: {trang: "/images/products/01_Nike_trang.jpg", den: "/images/products/02_Nike_den.jpg"},
+        puma: {trang: "/images/products/03_Puma_trang.jpg", den: "/images/products/04_Puma_den.jpg"},
+        adidas: {trang: "/images/products/05_Adidas_trang.jpg", den: "/images/products/06_Adidas_den.jpg"},
+        converse: {trang: "/images/products/07_Converse_trang.jpg", den: "/images/products/08_Converse_den.jpg"},
+    };
+
+    if (brandKey && isBlack) return localImages[brandKey].den;
+    if (brandKey && isWhite) return localImages[brandKey].trang;
+
+    const image =
+        activeVariant?.hinhAnh ||
+        activeVariant?.anh ||
+        activeVariant?.urlAnh ||
+        activeVariant?.hinhAnhSanPham ||
+        product?.hinhAnh ||
+        product?.anh ||
+        product?.urlAnh ||
+        product?.hinhAnhSanPham;
+
+    if (image) return normalizePosImageUrl(image);
+    if (brandKey) return localImages[brandKey].trang;
+    return POS_FALLBACK_IMG;
+}
+
+function handlePosImageError(event) {
+    const img = event.currentTarget;
+    if (img.dataset.fallbackApplied === "true") return;
+    img.dataset.fallbackApplied = "true";
+    img.src = POS_FALLBACK_IMG;
+}
+
+const ProductCard = memo(function ProductCard({product, variants, stats, onSelect}) {
     const {loaded, minPrice, stock} = stats;
     const inactive = isProductInactive(product);
     const out = loaded && stock <= 0;
@@ -940,7 +1024,8 @@ const ProductCard = memo(function ProductCard({product, stats, onSelect}) {
         >
             <div className="pos-product-image">
                 <img
-                    src={product.hinhAnh || FALLBACK_IMG}
+                    src={getPosProductImage(product, variants)}
+                    onError={handlePosImageError}
                     alt={product.tenSanPham}
                     loading="lazy"
                     decoding="async"
@@ -1307,10 +1392,10 @@ export default function EmployeeCounterSale({products = [], onRefresh, actor = n
     }, [cart.length]);
 
     const confirmPayment = async ({
-          method,
-          soTienMat = 0,
-          soTienChuyenKhoan = 0,
-      } = {}) => {        if (loadingCheckout || !cart.length) return;
+                                      method,
+                                      soTienMat = 0,
+                                      soTienChuyenKhoan = 0,
+                                  } = {}) => {        if (loadingCheckout || !cart.length) return;
 
         try {
             setLoadingCheckout(true);
@@ -1529,6 +1614,7 @@ export default function EmployeeCounterSale({products = [], onRefresh, actor = n
                                         key={product.id}
                                         product={product}
                                         stats={productStats[product.id]}
+                                        variants={variantMap[product.id] || []}
                                         onSelect={selectProduct}
                                     />
                                 ))
@@ -1575,7 +1661,8 @@ export default function EmployeeCounterSale({products = [], onRefresh, actor = n
                                 cart.map((item) => (
                                     <div className="pos-cart-item" key={item.variant.id}>
                                         <img
-                                            src={item.product.hinhAnh || FALLBACK_IMG}
+                                            src={getPosProductImage(item.product, variantMap[item.product.id] || [item.variant])}
+                                            onError={handlePosImageError}
                                             alt={item.product.tenSanPham}
                                         />
                                         <div className="pos-cart-info">

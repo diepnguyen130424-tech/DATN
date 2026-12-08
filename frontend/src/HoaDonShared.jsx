@@ -469,8 +469,8 @@ export function XuLyHoaDon({ order, onChange }) {
                     {tt === "DA_HUY"
                         ? "❌ Hóa đơn đã bị hủy — không thể thay đổi"
                         : tt === "HOAN_HANG"
-                        ? "↩️ Khách không nhận hàng — đã hoàn kho, không thể thay đổi"
-                        : "✅ Hóa đơn đã hoàn tất — không thể thay đổi"}
+                            ? "↩️ Khách không nhận hàng — đã hoàn kho, không thể thay đổi"
+                            : "✅ Hóa đơn đã hoàn tất — không thể thay đổi"}
                 </div>
             ) : (
                 <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>

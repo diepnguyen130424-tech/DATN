@@ -9,7 +9,6 @@ import AdminThuongHieu from "./AdminThuongHieu";
 import AdminKichCo from "./AdminKichCo";
 import AdminMauSac from "./AdminMauSac";
 import AdminSettings from "./AdminSettings";
-import AdminDanhGia from "./AdminDanhGia";
 import Returns from "./Returns";
 import {
     CompactPager,
@@ -21,13 +20,82 @@ import {
     trongKhoangNgay,
 } from "./HoaDonShared.jsx";
 const API = "http://localhost:8080/api";
+const POS_IMAGE_FALLBACK = "/images/products/01_Nike_trang.jpg";
+
+function normalizePOSImageText(value) {
+    return String(value || "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/đ/gi, "d")
+        .toLowerCase()
+        .trim();
+}
+
+// Bán hàng tại quầy dùng ảnh local đã có sẵn trong frontend/public/images/products.
+// Không phụ thuộc URL ảnh cũ trong DB (có thể là URL tương đối/sai host).
+function getPOSProductImage(product) {
+    const brand = normalizePOSImageText(
+        product?.thuongHieu?.tenThuongHieu || product?.thuongHieu?.ten ||
+        product?.tenThuongHieu || product?.brand || product?.tenSanPham
+    );
+    const variants = Array.isArray(product?.chiTiet) ? product.chiTiet :
+        Array.isArray(product?.chiTiets) ? product.chiTiets : [];
+    const variant = variants.find(v => Number(v?.soLuongTon || 0) > 0) || variants[0];
+    const color = normalizePOSImageText(
+        variant?.mauSac?.tenMau || variant?.mauSac?.ten || product?.tenMau
+    );
+    const isBlack = color.includes("den") || color.includes("black");
+    const fileByBrand = [
+        { key: "nike", white: "01_Nike_trang.jpg", black: "02_Nike_den.jpg" },
+        { key: "puma", white: "03_Puma_trang.jpg", black: "04_Puma_den.jpg" },
+        { key: "adidas", white: "05_Adidas_trang.jpg", black: "06_Adidas_den.jpg" },
+        { key: "converse", white: "07_Converse_trang.jpg", black: "08_Converse_den.jpg" },
+    ];
+    const match = fileByBrand.find(item => brand.includes(item.key));
+    if (match) return `/images/products/${isBlack ? match.black : match.white}`;
+
+    const raw = product?.hinhAnh || product?.anhDaiDien || product?.urlAnh ||
+        product?.hinhAnhSanPham || variant?.hinhAnh || variant?.urlAnh || variant?.anh;
+    if (!raw) return POS_IMAGE_FALLBACK;
+    const value = String(raw).trim();
+    if (/^(https?:|data:|blob:)/i.test(value)) return value;
+    if (value.startsWith("/images/")) return value;
+    return `http://localhost:8080${value.startsWith("/") ? "" : "/"}${value}`;
+}
 const POS_PRODUCTS_CACHE_KEY = "fshop:pos:products:v2";
+const isPOSActiveStatus = (status) =>
+    ["HOAT_DONG", "ACTIVE"].includes(String(status || "").trim().toUpperCase());
+
+// Chỉ giữ sản phẩm đang kinh doanh và còn ít nhất một biến thể hoạt động, còn hàng.
+// Áp dụng cho cả cache cũ để dữ liệu ngừng bán/hết hàng không xuất hiện lại khi F5.
+function filterPOSSellableProducts(list) {
+    if (!Array.isArray(list)) return [];
+    return list.map((product) => {
+        const productStatus = product?.trangThai ?? product?.trangThaiHoatDong;
+        if (!isPOSActiveStatus(productStatus) || product?.hoatDong === false || product?.isActive === false) return null;
+        const details = Array.isArray(product?.chiTiet) ? product.chiTiet
+            : Array.isArray(product?.chiTiets) ? product.chiTiets : [];
+        const sellableVariants = details.filter((variant) =>
+            isPOSActiveStatus(variant?.trangThai) && Number(variant?.soLuongTon) > 0
+        );
+        if (!sellableVariants.length) return null;
+        const prices = sellableVariants
+            .map((variant) => Number(variant.giaBan ?? variant.gia ?? variant.donGia ?? 0))
+            .filter((price) => Number.isFinite(price) && price > 0);
+        return {
+            ...product,
+            chiTiet: sellableVariants,
+            tonKhoPOS: sellableVariants.reduce((sum, variant) => sum + Number(variant.soLuongTon || 0), 0),
+            giaBan: prices.length ? Math.min(...prices) : (product.giaBan ?? product.gia ?? null),
+        };
+    }).filter(Boolean);
+}
 function readPOSProductsCache() {
     try {
         const raw = sessionStorage.getItem(POS_PRODUCTS_CACHE_KEY);
         if (!raw) return null;
         const parsed = JSON.parse(raw);
-        return Array.isArray(parsed?.data) ? parsed.data : null;
+        return Array.isArray(parsed?.data) ? filterPOSSellableProducts(parsed.data) : null;
     } catch { return null; }
 }
 function writePOSProductsCache(data) {
@@ -195,8 +263,7 @@ const menuItems = [
     { id: "voucher", icon: "◇", label: "Voucher" },
     { id: "khuyen-mai", icon: "✦", label: "Khuyến mãi" },
     { id: "hoa-don", icon: "▧", label: "Hóa đơn" },
-    { id: "doi-tra", icon: "↩", label: "Đổi trả hàng" },
-    { id: "danh-gia", icon: "★", label: "Đánh giá" },
+    { id: "doi-tra", icon: "↩", label: "Hoàn Hàng" },
     { id: "khach-hang", icon: "◎", label: "Khách hàng" },
     { id: "nhan-vien", icon: "♙", label: "Nhân viên" },
 ];
@@ -242,15 +309,20 @@ const TRANSITION_HOA_DON = {
     HOAN_HANG:     [],
 };
 /* ⭐ Lấy danh sách trạng thái được phép chuyển từ trạng thái hiện tại */
-function layTrangThaiChoPhep(trangThaiHienTai) {
+function layTrangThaiChoPhep(trangThaiHienTai, loaiHoaDon) {
     const key = String(trangThaiHienTai || "").trim().toUpperCase();
+    const loai = String(loaiHoaDon || "").trim().toUpperCase();
+    // Đơn online kết thúc quy trình xử lý khi đã giao hàng.
+    if (loai === "ONLINE" && key === "DA_GIAO") return [];
     return TRANSITION_HOA_DON[key] || [];
 }
 
 /* ⭐ Đang ở trạng thái kết thúc (không đổi được nữa)? */
-function laTrangThaiKetThuc(trangThai) {
+function laTrangThaiKetThuc(trangThai, loaiHoaDon) {
     const key = String(trangThai || "").trim().toUpperCase();
-    return key === "DA_THANH_TOAN" || key === "DA_HUY" || key === "HOAN_HANG";
+    const loai = String(loaiHoaDon || "").trim().toUpperCase();
+    return key === "DA_THANH_TOAN" || key === "DA_HUY" || key === "HOAN_HANG"
+        || (loai === "ONLINE" && key === "DA_GIAO");
 }
 const TRANG_THAI_THANH_TOAN = [
     "CHO_THANH_TOAN",
@@ -1475,8 +1547,9 @@ function HoaDonContent({ taiKhoan }) {
                     <div className="hd-section-head"><h3>Xử lý hóa đơn</h3></div>
                     {(() => {
                         const ttHienTai = String(selectedHoaDon.trangThai || "").toUpperCase();
-                        const dsChoPhep = layTrangThaiChoPhep(ttHienTai).filter((tt) => !(ttHienTai === "DA_GIAO" && tt === "DA_THANH_TOAN"));
-                        const ketThuc = laTrangThaiKetThuc(ttHienTai);
+                        const loaiHoaDon = String(selectedHoaDon.loaiHoaDon || "").trim().toUpperCase();
+                        const dsChoPhep = layTrangThaiChoPhep(ttHienTai, loaiHoaDon);
+                        const ketThuc = laTrangThaiKetThuc(ttHienTai, loaiHoaDon);
                         // 🔒 Trạng thái kết thúc → không cho đổi
                         if (ketThuc) {
                             const laHuy = ttHienTai === "DA_HUY" || ttHienTai === "HOAN_HANG";
@@ -1494,7 +1567,9 @@ function HoaDonContent({ taiKhoan }) {
                                         ? "↩️ Khách không nhận hàng — đã hoàn kho, không thể thay đổi"
                                         : laHuy
                                             ? "❌ Hóa đơn đã bị hủy — không thể thay đổi"
-                                            : "✅ Hóa đơn đã hoàn tất — không thể thay đổi"}
+                                            : loaiHoaDon === "ONLINE" && ttHienTai === "DA_GIAO"
+                                                ? "✅ Đơn online đã giao hàng — hoàn tất xử lý, không cần cập nhật thêm"
+                                                : "✅ Hóa đơn đã hoàn tất — không thể thay đổi"}
                                 </div>
                             );
                         }
@@ -3938,33 +4013,13 @@ export function BanHangTaiQuayContent({ taiKhoan = null, nhanVienId = null } = {
             }
 
             const danhSach = Array.isArray(data) ? data : [];
-            const productsWithDetails = danhSach.map((product) => {
-                const chiTiet = Array.isArray(product?.chiTiets)
-                    ? product.chiTiets
-                    : Array.isArray(product?.chiTiet) ? product.chiTiet : [];
-                const activeVariants = chiTiet.filter(
-                    (variant) => !variant.trangThai ||
-                        String(variant.trangThai).toUpperCase() === "HOAT_DONG"
-                );
-                const pricedVariants = activeVariants
-                    .map((variant) => Number(variant.giaBan ?? variant.gia ?? variant.donGia ?? 0))
-                    .filter((price) => Number.isFinite(price) && price > 0);
-                const stock = activeVariants.reduce(
-                    (sum, variant) => sum + Math.max(0, Number(variant.soLuongTon ?? 0)),
-                    0
-                );
-                return {
-                    ...product,
-                    chiTiet,
-                    giaBan: pricedVariants.length
-                        ? Math.min(...pricedVariants)
-                        : (product.giaBan ?? product.gia ?? null),
-                    tonKhoPOS: stock,
-                    loiTaiBienThe: false,
-                };
-            });
+            const productsWithDetails = filterPOSSellableProducts(danhSach).map((product) => ({
+                ...product,
+                loiTaiBienThe: false,
+            }));
 
             setProducts(productsWithDetails);
+            // Ghi đè cache cũ bằng đúng danh sách sản phẩm đang bán được.
             writePOSProductsCache(productsWithDetails);
         } catch (e) {
             // Nếu có cache, giữ nguyên danh sách cũ thay vì làm trống màn hình.
@@ -3987,13 +4042,11 @@ export function BanHangTaiQuayContent({ taiKhoan = null, nhanVienId = null } = {
 
     // Sản phẩm ngừng hoạt động không được phép bán tại quầy.
     const isProductInactive = (product) => {
-        const status = String(product?.trangThai ?? product?.trangThaiHoatDong ?? "").trim().toUpperCase();
-        return product?.hoatDong === false ||
-            product?.isActive === false ||
-            ["NGUNG_HOAT_DONG", "NGỪNG_HOẠT_ĐỘNG", "INACTIVE", "DISABLED", "NGUNG_BAN"].includes(status);
+        const status = product?.trangThai ?? product?.trangThaiHoatDong;
+        return !isPOSActiveStatus(status) || product?.hoatDong === false || product?.isActive === false;
     };
 
-    const filteredProducts = products.filter((p) => {
+    const filteredProducts = filterPOSSellableProducts(products).filter((p) => {
         const key = search.trim().toLowerCase();
         const matchSearch = !key || [p.tenSanPham, p.maSanPham, brandName(p)].some(v => String(v || "").toLowerCase().includes(key));
         return matchSearch;
@@ -4092,11 +4145,7 @@ export function BanHangTaiQuayContent({ taiKhoan = null, nhanVienId = null } = {
                 if (!response.ok) throw new Error(data?.message || data?.error || raw || "Không tải được size/màu sản phẩm");
             }
             const available = (Array.isArray(data) ? data : [])
-                .filter(v =>
-                    Number(v.soLuongTon) > 0 &&
-                    (!v.trangThai ||
-                        String(v.trangThai).toUpperCase() === "HOAT_DONG")
-                );
+                .filter(v => isPOSActiveStatus(v?.trangThai) && Number(v.soLuongTon) > 0);
 
             setVariants(available); if (available.length) setSelectedVariantId(String(available[0].id));
             else setError("Sản phẩm này hiện không có biến thể còn hàng.");
@@ -4490,9 +4539,9 @@ export function BanHangTaiQuayContent({ taiKhoan = null, nhanVienId = null } = {
                 {loading ? <p style={{ padding: 30, textAlign: "center" }}>Đang tải sản phẩm...</p> : filteredProducts.length ? <div style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: 12 }}>{filteredProducts.map(product => {
                     const stock = product.tonKhoPOS ?? product.chiTiet?.reduce?.((sum, v) => sum + Math.max(0, Number(v.soLuongTon ?? 0)), 0) ?? product.soLuongTon;
                     const inactive = isProductInactive(product);
-                    const image = product.hinhAnh || product.anhDaiDien || product.urlAnh || "https://images.unsplash.com/photo-1549298916-b41d501d3772?auto=format&fit=crop&w=500&q=80";
+                    const image = getPOSProductImage(product);
                     return <article key={product.id} style={{ minWidth: 0, border: "1px solid #ececec", borderRadius: 12, padding: 9, display: "flex", flexDirection: "column", background: "#fff" }}>
-                        <button type="button" onClick={() => openVariants(product)} aria-label={`Chọn size màu ${product.tenSanPham}`} style={{ position: "relative", border: 0, padding: 0, background: "#f7f7f7", borderRadius: 9, cursor: "pointer", overflow: "hidden" }}><img src={image} alt={product.tenSanPham || "Sản phẩm"} style={{ width: "100%", height: 145, objectFit: "contain", display: "block" }}/><span style={{ position: "absolute", right: 8, bottom: 8, width: 32, height: 32, borderRadius: "50%", display: "grid", placeItems: "center", color: "#fff", background: "#ed4b2e", boxShadow: "0 2px 7px #0002", fontSize: 22 }}>+</span></button>
+                        <button type="button" onClick={() => openVariants(product)} aria-label={`Chọn size màu ${product.tenSanPham}`} style={{ position: "relative", border: 0, padding: 0, background: "#f7f7f7", borderRadius: 9, cursor: "pointer", overflow: "hidden" }}><img src={image} alt={product.tenSanPham || "Sản phẩm"} onError={(event) => { event.currentTarget.onerror = null; event.currentTarget.src = POS_IMAGE_FALLBACK; }} style={{ width: "100%", height: 145, objectFit: "contain", display: "block" }}/><span style={{ position: "absolute", right: 8, bottom: 8, width: 32, height: 32, borderRadius: "50%", display: "grid", placeItems: "center", color: "#fff", background: "#ed4b2e", boxShadow: "0 2px 7px #0002", fontSize: 22 }}>+</span></button>
                         <small style={{ color: "#ed4b2e", fontSize: 10, fontWeight: 700, marginTop: 10, textTransform: "uppercase" }}>{brandName(product)}</small><strong style={{ display: "block", fontSize: 13, lineHeight: 1.4, minHeight: 38, marginTop: 6, overflowWrap: "anywhere" }}>{product.tenSanPham || "Sản phẩm"}</strong><small style={{ color: "#999", marginTop: 6 }}>{product.maSanPham || `SP${product.id}`}</small><strong style={{ color: "#ed4b2e", fontSize: 15, marginTop: 8, whiteSpace: "normal", overflowWrap: "anywhere" }}>{(product.giaBan ?? product.gia) != null && Number(product.giaBan ?? product.gia) > 0 ? money(product.giaBan ?? product.gia) : "Chưa có giá"}</strong><small style={{ color: "#777", fontSize: 11, margin: "7px 0 10px" }}><span style={{ color: stock > 0 ? "#20b66a" : "#d92d20" }}>●</span> {stock == null ? (product.loiTaiBienThe ? "Chưa tải được tồn kho" : "Chưa có dữ liệu tồn kho") : stock > 0 ? `Còn hàng (${stock})` : "Hết hàng"}</small><button type="button" disabled={inactive || stock === 0} onClick={() => openVariants(product)} style={{ ...buttonBase, marginTop: "auto", fontSize: 12, opacity: inactive || stock === 0 ? .55 : 1, cursor: inactive || stock === 0 ? "not-allowed" : "pointer", background: inactive ? "#98a2b3" : buttonBase.background }}>{inactive ? "Ngừng hoạt động" : stock === 0 ? "Hết hàng" : "Thêm vào giỏ ＋"}</button>
                     </article>;
                 })}
@@ -4751,7 +4800,7 @@ export function BanHangTaiQuayContent({ taiKhoan = null, nhanVienId = null } = {
             <div onClick={e => e.stopPropagation()} style={{ background: "#fff", borderRadius: 20, padding: 24, width: "min(560px, 100%)", maxHeight: "min(88vh, 760px)", overflowY: "auto", boxShadow: "0 24px 80px rgba(0,0,0,.24)" }}>
                 <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 16, paddingBottom: 16, borderBottom: "1px solid #f0f0f0" }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 14, minWidth: 0 }}>
-                        <img src={selectedProduct.hinhAnh || selectedProduct.anhDaiDien || selectedProduct.urlAnh || "https://images.unsplash.com/photo-1549298916-b41d501d3772?auto=format&fit=crop&w=200&q=80"} alt={selectedProduct.tenSanPham || "Sản phẩm"} style={{ width: 76, height: 76, objectFit: "contain", borderRadius: 12, background: "#f7f7f7", flexShrink: 0 }} />
+                        <img src={getPOSProductImage(selectedProduct)} alt={selectedProduct.tenSanPham || "Sản phẩm"} onError={(event) => { event.currentTarget.onerror = null; event.currentTarget.src = POS_IMAGE_FALLBACK; }} style={{ width: 76, height: 76, objectFit: "contain", borderRadius: 12, background: "#f7f7f7", flexShrink: 0 }} />
                         <div style={{ minWidth: 0 }}>
                             <small style={{ color: "#ed4b2e", fontWeight: 800, textTransform: "uppercase" }}>{brandName(selectedProduct)}</small>
                             <h2 style={{ margin: "4px 0", fontSize: 21, lineHeight: 1.3, overflowWrap: "anywhere" }}>{selectedProduct.tenSanPham}</h2>
@@ -5047,7 +5096,6 @@ export default function AdminDashboard({ dangXuat, taiKhoan, }) {
                 {activeMenu === "khuyen-mai" && <AdminKhuyenMai />}
                 {activeMenu === "hoa-don" && <HoaDonContent taiKhoan={taiKhoan} />}
                 {activeMenu === "doi-tra" && <Returns mode="admin" />}
-                {activeMenu === "danh-gia" && <AdminDanhGia />}
                 {activeMenu === "thanh-toan" && <ThanhToanContent taiKhoan={taiKhoan} />}
                 {activeMenu === "khach-hang" && <CustomerContent />}
                 {activeMenu === "nhan-vien" && <EmployeeContent />}

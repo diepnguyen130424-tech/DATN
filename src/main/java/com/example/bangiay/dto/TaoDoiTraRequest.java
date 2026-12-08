@@ -10,6 +10,7 @@ import java.util.List;
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor
 public class TaoDoiTraRequest {
     private Long hoaDonId;
+    private Long khachHangId;
     private String loaiYeuCau;
     private String lyDo;
     private String moTa;

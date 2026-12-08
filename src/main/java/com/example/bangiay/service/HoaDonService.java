@@ -1917,6 +1917,11 @@ public class HoaDonService {
                 );
     }
 
+    // Chi tra ve cac don moi/cap nhat tu lan dong bo truoc.
+    public List<HoaDon> getDonHangCapNhat(Long khachHangId, LocalDateTime since) {
+        return hoaDonRepository.findUpdatedByKhachHangSince(khachHangId, since);
+    }
+
 
     // =========================================================
     // TÌM HÓA ĐƠN THEO NHÂN VIÊN
@@ -1991,6 +1996,16 @@ public class HoaDonService {
         String trangThaiCu = hoaDon.getTrangThai();
         String cu = trangThaiCu == null ? "" : trangThaiCu.trim().toUpperCase();
         String moi = trangThai == null ? "" : trangThai.trim().toUpperCase();
+
+        // Đơn online kết thúc quy trình vận hành tại trạng thái ĐÃ GIAO.
+        // Không cho cập nhật thêm sang ĐÃ THANH TOÁN từ màn hình xử lý đơn.
+        if ("ONLINE".equalsIgnoreCase(hoaDon.getLoaiHoaDon() == null ? "" : hoaDon.getLoaiHoaDon().trim())
+                && "DA_GIAO".equals(cu)) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Đơn online đã giao hàng, không cần cập nhật trạng thái thêm"
+            );
+        }
 
         // -----------------------------------------------------
         // 🔒 Nhân viên chỉ được xử lý đơn ONLINE.

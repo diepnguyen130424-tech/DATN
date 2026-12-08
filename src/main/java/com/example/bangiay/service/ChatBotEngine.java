@@ -27,7 +27,7 @@ public final class ChatBotEngine {
     public static final String LOI_CHAO =
             "Xin chào! Mình là trợ lý ảo của FShop 👟\n"
                     + "Mình có thể giúp bạn: tìm giày theo tên/giá/size/màu, kiểm tra đơn hàng, "
-                    + "phí vận chuyển, đổi trả, thanh toán, chọn size...\n"
+                    + "phí vận chuyển, hoàn hàng, thanh toán, chọn size...\n"
                     + "Cần gặp nhân viên, hãy gõ \"gặp nhân viên\" nhé!";
 
     private static final String MO_DAU_KHONG_HIEU = "Xin lỗi, mình chưa hiểu rõ câu hỏi này";
@@ -216,8 +216,8 @@ public final class ChatBotEngine {
                             + "• Mã Freeship (mục Khuyến mãi) sẽ miễn phí vận chuyển.\n"
                             + "• Thời gian giao phụ thuộc khu vực: nội thành thường nhanh hơn tỉnh xa.");
                 case DOI_TRA:
-                    return KetQuaBot.text("🔁 Chính sách đổi trả: FShop hỗ trợ đổi trả trong 7 ngày nếu sản phẩm có lỗi.\n"
-                            + "Cách làm: vào mục \"Đơn hàng\" → chọn đơn đã giao → \"Đổi trả\". "
+                    return KetQuaBot.text("🔁 Chính sách hoàn hàng: FShop hỗ trợ hoàn hàng trong 7 ngày nếu sản phẩm có lỗi.\n"
+                            + "Cách làm: vào mục \"Đơn hàng\" → chọn đơn đã giao → \"Hoàn hàng\". "
                             + "Cần hỗ trợ nhanh, gõ \"gặp nhân viên\" kèm mã đơn nhé.");
                 case THANH_TOAN:
                     return KetQuaBot.text("💳 FShop hỗ trợ 2 cách thanh toán:\n"
@@ -230,7 +230,7 @@ public final class ChatBotEngine {
                             + "Đơn chuyển khoản chưa thanh toán sẽ tự hủy khi hết thời gian chờ.");
                 case CHINH_HANG:
                     return KetQuaBot.text("✅ FShop cam kết bán giày chính hãng, chất lượng đảm bảo. "
-                            + "Nếu có lỗi sản phẩm, bạn được đổi trả trong 7 ngày.");
+                            + "Nếu có lỗi sản phẩm, bạn được hoàn hàng trong 7 ngày.");
                 case KHUYEN_MAI:
                     return KetQuaBot.text("🎁 Bạn xem mục \"Khuyến mãi\" trên thanh menu để cập nhật chương trình và mã giảm giá đang chạy. "
                             + "Mã giảm giá nhập ở bước Thanh toán nhé!");
@@ -313,7 +313,7 @@ public final class ChatBotEngine {
                         + "Dùng mã Freeship ở mục Khuyến mãi để được miễn phí vận chuyển nhé.");
             }
             if (y.loai == Loai.DOI_TRA) {
-                return KetQuaBot.text("🔁 FShop hỗ trợ đổi trả trong 7 ngày nếu sản phẩm có lỗi. Gõ \"gặp nhân viên\" để được hỗ trợ nhanh nhé.");
+                return KetQuaBot.text("🔁 FShop hỗ trợ hoàn hàng trong 7 ngày nếu sản phẩm có lỗi. Gõ \"gặp nhân viên\" để được hỗ trợ nhanh nhé.");
             }
             if (y.loai == Loai.THANH_TOAN) {
                 return KetQuaBot.text("💳 Bạn có thể thanh toán khi nhận hàng (COD) hoặc chuyển khoản qua SePay ở bước Thanh toán nhé.");
@@ -344,7 +344,7 @@ public final class ChatBotEngine {
                     + "bạn gõ \"gặp nhân viên\" để mình chuyển cho nhân viên FShop nhé!");
         }
         return KetQuaBot.text(MO_DAU_KHONG_HIEU + " 😅\n"
-                + "Bạn có thể hỏi về: giá/size/màu sản phẩm, đơn hàng của bạn, vận chuyển, đổi trả, thanh toán, khuyến mãi.\n"
+                + "Bạn có thể hỏi về: giá/size/màu sản phẩm, đơn hàng của bạn, vận chuyển, hoàn hàng, thanh toán, khuyến mãi.\n"
                 + "Hoặc gõ \"gặp nhân viên\" để được hỗ trợ trực tiếp.");
     }
 

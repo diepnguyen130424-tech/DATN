@@ -115,6 +115,7 @@ public class SanPhamService {
         SanPham entity;
         if (request.getId() == null) {
             entity = request;
+            // Mã sản phẩm khi tạo mới vẫn do hệ thống tự sinh.
             entity.setMaSanPham(taoMaSanPhamMoi());
             entity.setNgayTao(LocalDateTime.now());
             if (entity.getTrangThai() == null || entity.getTrangThai().isBlank()) {
@@ -123,6 +124,17 @@ public class SanPhamService {
         } else {
             entity = sanPhamRepository.findById(request.getId())
                     .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy sản phẩm cần cập nhật."));
+
+            String maSanPhamMoi = request.getMaSanPham() == null
+                    ? "" : request.getMaSanPham().trim();
+            if (maSanPhamMoi.isBlank()) {
+                throw new IllegalArgumentException("Vui lòng nhập mã sản phẩm.");
+            }
+            if (sanPhamRepository.existsByMaSanPhamAndIdNot(maSanPhamMoi, request.getId())) {
+                throw new IllegalArgumentException("Mã sản phẩm đã tồn tại. Vui lòng nhập mã khác.");
+            }
+
+            entity.setMaSanPham(maSanPhamMoi);
             entity.setTenSanPham(request.getTenSanPham().trim());
             entity.setChatLieu(request.getChatLieu());
             entity.setKieuDang(request.getKieuDang());
@@ -132,7 +144,7 @@ public class SanPhamService {
             if (request.getTrangThai() != null && !request.getTrangThai().isBlank()) {
                 entity.setTrangThai(request.getTrangThai());
             }
-            // Giữ nguyên mã sản phẩm và ngày tạo khi cập nhật.
+            // Giữ nguyên ngày tạo; mã sản phẩm được phép thay đổi khi chỉnh sửa.
         }
 
         entity.setTenSanPham(entity.getTenSanPham().trim());

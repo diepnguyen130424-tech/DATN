@@ -7,6 +7,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/mau-sac")
@@ -41,8 +42,11 @@ public class MauSacController {
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> delete(@PathVariable Long id) {
-        mauSacService.delete(id);
-        return ResponseEntity.noContent().build();
+    public ResponseEntity<Map<String, Object>> delete(@PathVariable Long id) {
+        boolean deactivated = mauSacService.delete(id);
+        String message = deactivated
+                ? "Màu đang được sử dụng nên đã chuyển sang Ngừng hoạt động. Màu này sẽ không còn xuất hiện khi tạo biến thể mới hoặc bán hàng."
+                : "Đã xóa màu sắc thành công.";
+        return ResponseEntity.ok(Map.of("deactivated", deactivated, "message", message));
     }
 }

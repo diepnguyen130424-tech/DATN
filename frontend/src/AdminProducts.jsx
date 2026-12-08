@@ -3,6 +3,152 @@ import { useEffect, useMemo, useState } from "react";
 import "./AdminProducts.css";
 
 const API = "http://localhost:8080/api";
+const API_ORIGIN = "http://localhost:8080";
+
+// Ảnh dự phòng tồn tại thật trong frontend/public/images/products.
+const ANH_DU_PHONG = "/images/products/01_Nike_trang.jpg";
+
+function anhUrl(path) {
+    if (!path) return "";
+    const value = String(path).trim();
+
+    if (/^(https?:|data:|blob:)/i.test(value)) return value;
+
+    // Ảnh nằm trong frontend/public được truy cập trực tiếp từ gốc frontend.
+    if (value.startsWith("/images/")) return value;
+
+    // Ảnh do backend upload, ví dụ: /uploads/san-pham/abc.jpg.
+    return `${API_ORIGIN}${value.startsWith("/") ? "" : "/"}${value}`;
+}
+
+function laMauDuocPhep(value) {
+    const normalized = normalizeImageText(value);
+    return ["den", "black", "trang", "white"].includes(normalized);
+}
+
+function normalizeImageText(value) {
+    return String(value || "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/đ/g, "d")
+        .replace(/Đ/g, "d")
+        .toLowerCase()
+        .trim();
+}
+
+/**
+ * Chọn ảnh local theo đúng 8 tên file đang có trong
+ * frontend/public/images/products của DATN(1).zip.
+ *
+ * Quy tắc:
+ * - Nhận diện thương hiệu từ quan hệ thuongHieu hoặc tên sản phẩm.
+ * - Nhận diện màu từ biến thể đang hoạt động.
+ * - Nếu chưa nhận diện được màu/brand thì ưu tiên ảnh lưu trong DB.
+ * - Cuối cùng mới dùng ảnh dự phòng local.
+ */
+function layAnhSanPhamAdmin(product) {
+    if (!product) return ANH_DU_PHONG;
+
+    const brand = normalizeImageText(
+        product?.thuongHieu?.tenThuongHieu ||
+        product?.tenThuongHieu ||
+        product?.brand ||
+        ""
+    );
+    const productName = normalizeImageText(
+        product?.tenSanPham || product?.ten || ""
+    );
+
+    const variants = Array.isArray(product?.chiTiets) ? product.chiTiets : [];
+    const activeVariant =
+        variants.find((item) => {
+            const colorStatus = String(item?.mauSac?.trangThai || "HOAT_DONG").toUpperCase();
+            const sizeStatus = String(item?.kichCo?.trangThai || "HOAT_DONG").toUpperCase();
+            return (
+                ["HOAT_DONG", "ACTIVE"].includes(colorStatus) &&
+                ["HOAT_DONG", "ACTIVE"].includes(sizeStatus)
+            );
+        }) ||
+        variants.find((item) => item?.mauSac?.tenMau) ||
+        variants[0] ||
+        null;
+
+    const colorName = normalizeImageText(
+        activeVariant?.mauSac?.tenMau ||
+        product?.mauSac?.tenMau ||
+        product?.tenMau ||
+        ""
+    );
+
+    const isBlack = colorName.includes("den") || colorName.includes("black");
+    const isWhite = colorName.includes("trang") || colorName.includes("white");
+
+    let brandKey = "";
+    if (brand.includes("nike") || productName.includes("nike")) {
+        brandKey = "nike";
+    } else if (brand.includes("puma") || productName.includes("puma")) {
+        brandKey = "puma";
+    } else if (
+        brand.includes("adidas") ||
+        brand === "post" ||
+        productName.includes("adidas")
+    ) {
+        brandKey = "adidas";
+    } else if (brand.includes("converse") || productName.includes("converse")) {
+        brandKey = "converse";
+    }
+
+    // Khớp chính xác với 8 ảnh có trong ZIP mới nhất.
+    const localImages = {
+        nike: {
+            trang: "/images/products/01_Nike_trang.jpg",
+            den: "/images/products/02_Nike_den.jpg",
+        },
+        puma: {
+            trang: "/images/products/03_Puma_trang.jpg",
+            den: "/images/products/04_Puma_den.jpg",
+        },
+        adidas: {
+            trang: "/images/products/05_Adidas_trang.jpg",
+            den: "/images/products/06_Adidas_den.jpg",
+        },
+        converse: {
+            trang: "/images/products/07_Converse_trang.jpg",
+            den: "/images/products/08_Converse_den.jpg",
+        },
+    };
+
+    if (brandKey && isBlack && localImages[brandKey]?.den) {
+        return localImages[brandKey].den;
+    }
+
+    if (brandKey && isWhite && localImages[brandKey]?.trang) {
+        return localImages[brandKey].trang;
+    }
+
+    // Nếu chưa xác định được màu, dùng ảnh cụ thể đã lưu ở biến thể hoặc sản phẩm.
+    const variantImage =
+        activeVariant?.hinhAnh ||
+        activeVariant?.anh ||
+        activeVariant?.urlAnh ||
+        activeVariant?.hinhAnhSanPham;
+
+    const productImage =
+        product?.hinhAnh ||
+        product?.anh ||
+        product?.urlAnh ||
+        product?.hinhAnhSanPham;
+
+    if (variantImage) return anhUrl(variantImage);
+    if (productImage) return anhUrl(productImage);
+
+    // Có thương hiệu nhưng chưa xác định màu: ưu tiên ảnh trắng tương ứng.
+    if (brandKey && localImages[brandKey]?.trang) {
+        return localImages[brandKey].trang;
+    }
+
+    return ANH_DU_PHONG;
+}
 const CACHE_KEY = "fshop_admin_products_cache_v1";
 function readProductsCache() { try { const raw = sessionStorage.getItem(CACHE_KEY); return raw ? JSON.parse(raw) : null; } catch { return null; } }
 function writeProductsCache(data) {
@@ -53,6 +199,7 @@ function AdminProducts() {
     const [editingId, setEditingId] = useState(null);
     const [form, setForm] = useState(emptyForm);
     const [saving, setSaving] = useState(false);
+    const [deletingIds, setDeletingIds] = useState([]);
 
     const [currentPage, setCurrentPage] = useState(1);
     const itemsPerPage = 5;
@@ -64,7 +211,7 @@ function AdminProducts() {
             setError("");
 
             const [productRes, categoryRes, brandRes, sizeRes, colorRes, warehouseRes] = await Promise.all([
-                fetch(`${API}/san-pham`),
+                fetch(`${API}/san-pham/kem-bien-the`),
                 fetch(`${API}/danh-muc`),
                 fetch(`${API}/thuong-hieu`),
                 fetch(`${API}/kich-co`).catch(() => null),
@@ -92,32 +239,24 @@ function AdminProducts() {
             setWarehouses(Array.isArray(warehouseData) ? warehouseData : []);
 
             const productList = Array.isArray(productData) ? productData : [];
-            setProducts(productList);
             setCategories(Array.isArray(categoryData) ? categoryData : []);
             setBrands(Array.isArray(brandData) ? brandData : []);
 
-            // Tải tồn kho của từng sản phẩm từ danh sách biến thể (size/màu).
-            // API chi tiết này cũng được dùng trong chức năng Xem sản phẩm.
-            const stockEntries = await Promise.all(
-                productList.map(async (product) => {
-                    try {
-                        const detailRes = await fetch(`${API}/san-pham/${product.id}/chi-tiet`);
-                        if (!detailRes.ok) return [product.id, null];
-                        const variants = await detailRes.json();
-                        if (!Array.isArray(variants)) return [product.id, null];
-                        const totalStock = variants.reduce(
-                            (sum, variant) => sum + Math.max(0, Number(variant.soLuongTon) || 0),
-                            0
-                        );
-                        return [product.id, totalStock];
-                    } catch {
-                        return [product.id, null];
-                    }
-                })
-            );
-            const stockMap = Object.fromEntries(stockEntries);
+            // API kem-bien-the đã trả sẵn chiTiets, tránh gọi thêm N request cho từng sản phẩm.
+            const productsWithVariants = productList.map((product) => ({
+                ...product,
+                chiTiets: Array.isArray(product.chiTiets) ? product.chiTiets : [],
+            }));
+            const stockMap = Object.fromEntries(productsWithVariants.map((product) => [
+                product.id,
+                product.chiTiets.reduce(
+                    (sum, variant) => sum + Math.max(0, Number(variant.soLuongTon) || 0),
+                    0
+                ),
+            ]));
+            setProducts(productsWithVariants);
             setStockByProductId(stockMap);
-            writeProductsCache({ products: productList, categories: Array.isArray(categoryData) ? categoryData : [], brands: Array.isArray(brandData) ? brandData : [], sizes: Array.isArray(sizeData) ? sizeData : [], colors: Array.isArray(colorData) ? colorData : [], warehouses: Array.isArray(warehouseData) ? warehouseData : [], stockByProductId: stockMap });
+            writeProductsCache({ products: productsWithVariants, categories: Array.isArray(categoryData) ? categoryData : [], brands: Array.isArray(brandData) ? brandData : [], sizes: Array.isArray(sizeData) ? sizeData : [], colors: Array.isArray(colorData) ? colorData : [], warehouses: Array.isArray(warehouseData) ? warehouseData : [], stockByProductId: stockMap });
         } catch (err) {
             setError(err.message || "Có lỗi xảy ra");
         } finally {
@@ -176,6 +315,13 @@ function AdminProducts() {
     const totalPages = Math.ceil(
         filteredProducts.length / itemsPerPage
     );
+
+    // Giữ trang hiện tại hợp lệ nếu xóa sản phẩm cuối cùng của trang.
+    useEffect(() => {
+        if (totalPages > 0 && currentPage > totalPages) {
+            setCurrentPage(totalPages);
+        }
+    }, [currentPage, totalPages]);
 
     const startIndex =
         (currentPage - 1) * itemsPerPage;
@@ -377,6 +523,14 @@ function AdminProducts() {
             alert("Bạn cần thêm ít nhất một biến thể size/màu và giá bán để khách hàng có thể mua sản phẩm.");
             return;
         }
+        const invalidColorRow = validDrafts.find((row) => {
+            const color = colors.find((item) => String(item.id) === String(row.mauSacId));
+            return !color || !laMauDuocPhep(color.tenMau);
+        });
+        if (invalidColorRow) {
+            alert("FShop chỉ cho phép màu Đen hoặc Trắng. Vui lòng đổi các biến thể màu cũ sang Đen/Trắng trước khi lưu.");
+            return;
+        }
         const seenCombinations = new Set();
         const duplicateVariant = validDrafts.find((row) => {
             const key = `${row.kichCoId}-${row.mauSacId}`;
@@ -435,8 +589,8 @@ function AdminProducts() {
                 throw new Error(savedProduct?.message || savedProduct?.error || responseText || "Lưu sản phẩm thất bại");
             }
 
-            const stockAdjustmentItems = [];
-            for (const row of validDrafts) {
+            // Lưu các biến thể song song để không phải chờ từng request nối tiếp nhau.
+            const savedVariantResults = await Promise.all(validDrafts.map(async (row) => {
                 const isNewVariant = !row.id;
                 const sku = row.maSku || taoMaSku(savedProduct.maSanPham || form.maSanPham, row.kichCoId, row.mauSacId);
                 const variantPayload = {
@@ -445,7 +599,7 @@ function AdminProducts() {
                     mauSac: { id: Number(row.mauSacId) },
                     maSku: sku,
                     giaBan: Number(row.giaBan),
-                    // Số lượng được cập nhật bằng phiếu điều chỉnh kho bên dưới để lưu lịch sử tồn kho.
+                    // Tồn kho chỉ thay đổi qua phiếu điều chỉnh để giữ lịch sử.
                     soLuongTon: 0,
                     trangThai: row.trangThai || "HOAT_DONG",
                 };
@@ -467,16 +621,18 @@ function AdminProducts() {
                     ? 0
                     : Number(row.originalSoLuongTon ?? row.soLuongTon);
                 const requestedQuantity = Number(row.soLuongTon);
-                const quantityDelta = requestedQuantity - previousQuantity;
-                if (quantityDelta !== 0) {
-                    stockAdjustmentItems.push({
+                return {
+                    savedVariant,
+                    stockAdjustment: requestedQuantity !== previousQuantity ? {
                         sanPhamChiTietId: savedVariant.id,
-                        // DIEU_CHINH nhận số dương để tăng và số âm để giảm tồn kho.
-                        soLuong: quantityDelta,
+                        soLuong: requestedQuantity - previousQuantity,
                         donGia: Number(row.giaBan),
-                    });
-                }
-            }
+                    } : null,
+                };
+            }));
+            const stockAdjustmentItems = savedVariantResults
+                .map((item) => item.stockAdjustment)
+                .filter(Boolean);
 
             // Dùng phiếu điều chỉnh kho để đồng bộ tồn biến thể, bảng tồn kho và lịch sử biến động.
             // Số lượng âm là giảm tồn; số lượng dương là tăng tồn.
@@ -501,6 +657,10 @@ function AdminProducts() {
                 }
             }
 
+            // Tải lại dữ liệu sau khi API lưu sản phẩm, biến thể và tồn kho thành công.
+            // Chỉ đóng form khi dữ liệu mới đã được nạp xong.
+            await loadData();
+
             setShowModal(false);
             setForm(emptyForm);
 
@@ -511,10 +671,8 @@ function AdminProducts() {
 
             setEditingId(null);
             setVariantDrafts([]);
-            await loadData();
         } catch (err) {
             alert(err.message || "Có lỗi xảy ra khi lưu sản phẩm và biến thể.");
-            await loadData();
         } finally {
             setSaving(false);
         }
@@ -526,14 +684,14 @@ function AdminProducts() {
         );
 
         if (!confirmDelete) return;
+        if (deletingIds.includes(id)) return;
+
+        setDeletingIds((current) => [...current, id]);
 
         try {
-            const response = await fetch(
-                `${API}/san-pham/${id}`,
-                {
-                    method: "DELETE",
-                }
-            );
+            const response = await fetch(`${API}/san-pham/${id}`, {
+                method: "DELETE",
+            });
 
             if (!response.ok) {
                 let message = "Xóa sản phẩm thất bại.";
@@ -546,10 +704,25 @@ function AdminProducts() {
                 throw new Error(message);
             }
 
-            await loadData();
-            alert("Đã xóa sản phẩm khỏi danh sách. Lịch sử hóa đơn và kho vẫn được giữ nguyên.");
+            // Cập nhật giao diện ngay, không gọi loadData() hoặc tải lại trang.
+            const nextProducts = products.filter((product) => product.id !== id);
+            const nextStock = { ...stockByProductId };
+            delete nextStock[id];
+            setProducts(nextProducts);
+            setStockByProductId(nextStock);
+
+            // Đồng bộ cache để lần mở trang tiếp theo không hiện lại sản phẩm vừa xóa.
+            const cached = readProductsCache() || {};
+            writeProductsCache({
+                ...cached,
+                products: nextProducts,
+                stockByProductId: nextStock,
+            });
+
         } catch (err) {
             alert(err.message || "Có lỗi xảy ra khi xóa sản phẩm.");
+        } finally {
+            setDeletingIds((current) => current.filter((itemId) => itemId !== id));
         }
     };
 
@@ -712,14 +885,14 @@ function AdminProducts() {
 
                                     <td>
                                         <div className="product-image">
-                                            {product.hinhAnh ? (
-                                                <img
-                                                    src={product.hinhAnh}
-                                                    alt={product.tenSanPham}
-                                                />
-                                            ) : (
-                                                <span>👟</span>
-                                            )}
+                                            <img
+                                                src={layAnhSanPhamAdmin(product)}
+                                                alt={product.tenSanPham || "Sản phẩm"}
+                                                onError={(e) => {
+                                                    e.currentTarget.onerror = null;
+                                                    e.currentTarget.src = ANH_DU_PHONG;
+                                                }}
+                                            />
                                         </div>
                                     </td>
 
@@ -817,11 +990,10 @@ function AdminProducts() {
 
                                             <button
                                                 className="btn-delete"
-                                                onClick={() =>
-                                                    handleDelete(product.id)
-                                                }
+                                                disabled={deletingIds.includes(product.id)}
+                                                onClick={() => handleDelete(product.id)}
                                             >
-                                                Xóa
+                                                {deletingIds.includes(product.id) ? "Đang xóa..." : "Xóa"}
                                             </button>
 
                                             <button
@@ -1006,9 +1178,9 @@ function AdminProducts() {
                                     <input
                                         name="maSanPham"
                                         value={form.maSanPham}
-                                        readOnly={!editingId}
+                                        readOnly={editingId == null}
                                         onChange={handleChange}
-                                        required={Boolean(editingId)}
+                                        required
                                         placeholder="Mã sẽ tự sinh khi tạo sản phẩm"
                                     />
                                     {!editingId && <small className="product-auto-code-note">Mã sản phẩm được hệ thống tự động cấp và không trùng mã đã sử dụng.</small>}
@@ -1232,17 +1404,37 @@ function AdminProducts() {
                                                 Size *
                                                 <select value={row.kichCoId} onChange={(event) => updateVariantDraft(index, "kichCoId", event.target.value)}>
                                                     <option value="">Chọn size</option>
-                                                    {sizes.filter((size) => ["HOAT_DONG", "ACTIVE"].includes(size.trangThai) || String(size.id) === String(row.kichCoId)).map((size) => (
-                                                        <option key={size.id} value={size.id}>{size.tenKichCo}</option>
-                                                    ))}
+                                                    {sizes
+                                                        .filter((size) => {
+                                                            const numericSize = Number(String(size.tenKichCo || "").trim());
+                                                            const isAllowedSize = Number.isInteger(numericSize) && numericSize >= 39 && numericSize <= 44;
+                                                            const isCurrentlySelected = String(size.id) === String(row.kichCoId);
+                                                            const isActive = ["HOAT_DONG", "ACTIVE"].includes(String(size.trangThai || "").toUpperCase());
+                                                            // Chỉ cho chọn size 39–44; vẫn giữ size cũ đang gắn với biến thể
+                                                            // để người quản trị có thể mở/sửa sản phẩm cũ và đổi sang size hợp lệ.
+                                                            return (isAllowedSize && isActive) || isCurrentlySelected;
+                                                        })
+                                                        .sort((a, b) => Number(a.tenKichCo) - Number(b.tenKichCo))
+                                                        .map((size) => {
+                                                            const numericSize = Number(String(size.tenKichCo || "").trim());
+                                                            const isLegacySize = !Number.isInteger(numericSize) || numericSize < 39 || numericSize > 44;
+                                                            return (
+                                                                <option key={size.id} value={size.id}>
+                                                                    {size.tenKichCo}{isLegacySize ? " (size cũ – hãy đổi sang 39–44)" : ""}
+                                                                </option>
+                                                            );
+                                                        })}
                                                 </select>
                                             </label>
                                             <label>
                                                 Màu sắc *
                                                 <select value={row.mauSacId} onChange={(event) => updateVariantDraft(index, "mauSacId", event.target.value)}>
                                                     <option value="">Chọn màu</option>
-                                                    {colors.filter((color) => ["HOAT_DONG", "ACTIVE"].includes(color.trangThai) || String(color.id) === String(row.mauSacId)).map((color) => (
-                                                        <option key={color.id} value={color.id}>{color.tenMau}</option>
+                                                    {colors.filter((color) =>
+                                                        laMauDuocPhep(color.tenMau) &&
+                                                        (["HOAT_DONG", "ACTIVE"].includes(color.trangThai) || String(color.id) === String(row.mauSacId))
+                                                    ).map((color) => (
+                                                        <option key={color.id} value={color.id}>{["den", "black"].includes(normalizeImageText(color.tenMau)) ? "Đen" : "Trắng"}</option>
                                                     ))}
                                                 </select>
                                             </label>
@@ -1334,10 +1526,11 @@ function AdminProducts() {
                                 }}
                             >
                                 <img
-                                    src={
-                                        selectedProduct.hinhAnh ||
-                                        "https://images.unsplash.com/photo-1549298916-b41d501d3772?auto=format&fit=crop&w=400&q=80"
-                                    }
+                                    src={layAnhSanPhamAdmin(selectedProduct)}
+                                    onError={(e) => {
+                                        e.currentTarget.onerror = null;
+                                        e.currentTarget.src = ANH_DU_PHONG;
+                                    }}
                                     alt={selectedProduct.tenSanPham}
                                     style={{
                                         width: "100%",

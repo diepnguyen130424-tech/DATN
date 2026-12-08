@@ -90,7 +90,15 @@ export default function AdminKho() {
                 const response = await fetch(`${API}${path}`, { cache: "no-store" });
                 if (!response.ok) { if (["bien-dong", "khos", "ncc", "spct"].includes(key)) return; throw new Error(`Không thể tải dữ liệu ${key}`); }
                 const data = await response.json();
-                const normalized = key === "overview" ? (data || {}) : (Array.isArray(data) ? data : []);
+                let normalized = key === "overview" ? (data || {}) : (Array.isArray(data) ? data : []);
+                if (key === "spct") {
+                    normalized = normalized.filter((spct) => {
+                        const variantStatus = String(spct?.trangThai || "HOAT_DONG").toUpperCase();
+                        const productStatus = String(spct?.sanPham?.trangThai || "HOAT_DONG").toUpperCase();
+                        return ["HOAT_DONG", "ACTIVE"].includes(variantStatus)
+                            && !["DA_XOA", "INACTIVE"].includes(productStatus);
+                    });
+                }
                 setter(normalized); cacheWrite(key, normalized);
             }));
         } catch (e) { setError(e.message || "Không thể tải dữ liệu kho"); }
@@ -398,7 +406,7 @@ export default function AdminKho() {
                                 {overview.canNhapThem.length === 0 ? (
                                     <tr><td colSpan="6" className="kho-empty">Kho đang đủ hàng.</td></tr>
                                 ) : pagedOverview.map((item) => (
-                                    <tr key={item.id}>
+                                    <tr key={item.sanPhamChiTietId || item.id}>
                                         <td><strong>{item.maSku}</strong></td>
                                         <td>{item.tenSanPham}</td>
                                         <td>{item.kichCo}</td>
@@ -482,7 +490,7 @@ export default function AdminKho() {
                             {filteredStock.length === 0 ? (
                                 <tr><td colSpan="8" className="kho-empty">Không có dữ liệu tồn kho.</td></tr>
                             ) : pagedStock.map((item) => (
-                                <tr key={item.id}>
+                                <tr key={item.sanPhamChiTietId || item.id}>
                                     <td><strong>{item.maSku}</strong></td>
                                     <td>{item.tenSanPham}</td>
                                     <td>{item.kichCo}</td>

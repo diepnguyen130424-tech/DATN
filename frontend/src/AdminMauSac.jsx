@@ -210,12 +210,18 @@ function AdminMauSac() {
             const text = await res.text();
 
             if (!res.ok) {
-                throw new Error(
-                    text || "Không thể xóa màu sắc"
-                );
+                let message = text || "Không thể xóa màu sắc";
+                try {
+                    const parsed = JSON.parse(text);
+                    message = parsed.message || parsed.detail || message;
+                } catch { /* Giữ thông báo dạng text nếu API không trả JSON. */ }
+                throw new Error(message);
             }
 
-            await taiDuLieu();
+            let result = {};
+            try { result = text ? JSON.parse(text) : {}; } catch { /* API cũ có thể trả body rỗng. */ }
+            alert(result.message || "Đã xử lý màu sắc thành công.");
+            await taiDuLieu(true);
         } catch (e) {
             alert(e.message);
         }
