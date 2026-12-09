@@ -152,11 +152,12 @@ const isVariantHoatDong = (i) => isHoatDong(i?.mauSac?.trangThai) && isHoatDong(
 
 const chuanHoaTen = (v) => String(v || "").trim().toLowerCase();
 
+// Ảnh danh mục lưu trực tiếp trong public để luôn hiển thị ổn định khi tải lại trang.
 const danhMuc = [
-    { ten: "Giày thể thao", moTa: "Năng động, thoải mái", anh: "https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=900&q=85" },
-    { ten: "Sneaker", moTa: "Thời trang, dễ phối đồ", anh: "https://images.unsplash.com/photo-1549298916-b41d501d3772?auto=format&fit=crop&w=900&q=85" },
-    { ten: "Giày chạy bộ", moTa: "Êm nhẹ, bền bỉ", anh: "https://images.unsplash.com/photo-1460353581641-37baddab0fa2?auto=format&fit=crop&w=900&q=85" },
-    { ten: "Giày đi chơi", moTa: "Thoải mái, cá tính", anh: "https://gagliottacalzature.com/cdn/shop/files/airforcebianconeroct_4.jpg?v=1721234744&width=1214" },
+    { ten: "Giày chạy bộ", moTa: "Giày thể thao nam dành cho chạy bộ", anh: "/images/categories/giay-chay-bo.jpg" },
+    { ten: "Giày bóng đá", moTa: "Giày thể thao nam dành cho bóng đá", anh: "/images/categories/giay-bong-da.jpg" },
+    { ten: "Giày tennis nam", moTa: "Giày thể thao nam dành cho tennis", anh: "/images/categories/giay-tennis-nam.jpg" },
+    { ten: "Giày thể thao", moTa: "Giày sneaker cực chất, thời trang", anh: "/images/categories/giay-the-thao.jpg" },
 ];
 
 const thuongHieu = ["Nike", "adidas", "Puma Sport", "Converse"];
@@ -1937,7 +1938,12 @@ function Home({ sanPhams, loading, xemSanPham, themVaoGio, setPage,
                 </div>
                 <div className="category-grid">
                     {(danhMucList.length > 0
-                            ? danhMucList.slice(0, 4).map((dm, i) => ({ ten: dm.tenDanhMuc, moTa: dm.moTa || "", anh: dm.hinhAnh ? anhUrl(dm.hinhAnh) : danhMuc[i % danhMuc.length].anh }))
+                            ? danhMucList.slice(0, 4).map((dm, i) => ({
+                                ten: dm.tenDanhMuc,
+                                moTa: dm.moTa || danhMuc[i % danhMuc.length].moTa,
+                                // Ưu tiên ảnh local thay vì URL hinhAnh cũ đang bị lỗi.
+                                anh: danhMuc[i % danhMuc.length].anh,
+                            }))
                             : danhMuc
                     ).map((it) => (
                         <div className="category-card" key={it.ten} onClick={() => chonDanhMuc(it.ten)} style={{ cursor: "pointer" }}>
