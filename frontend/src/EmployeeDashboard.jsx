@@ -1,13 +1,20 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import "./EmployeeDashboard.css";
-import { ProductsPage } from "./EmployeeOverviewProducts.jsx";
 
 // Dùng chung đúng Dashboard tổng quan của Admin để số liệu và giao diện luôn đồng bộ.
+const AdminDashboardModule = () => import("./AdminDashboard");
 const AdminOverview = lazy(() =>
-    import("./AdminDashboard").then((module) => ({ default: module.DashboardContent }))
+    AdminDashboardModule().then((module) => ({ default: module.DashboardContent }))
+);
+const SharedInvoicePage = lazy(() =>
+    AdminDashboardModule().then((module) => ({ default: module.HoaDonContent }))
 );
 const EmployeeCounterSale = lazy(() => import("./EmployeeCounterSale"));
-const EmployeeCustomers = lazy(() => import("./EmployeeCustomers"));
+const SharedCustomerPage = lazy(() =>
+    AdminDashboardModule().then((module) => ({ default: module.CustomerContent }))
+);
+const EmployeeReviews = lazy(() => import("./AdminDanhGia"));
+const EmployeeProducts = lazy(() => import("./AdminProducts"));
 
 // Chỉ tải phần chat khi nhân viên mở trang phản hồi.
 const EmployeeChat = lazy(() => import("./EmployeeChat"));
@@ -30,7 +37,6 @@ const API = "http://localhost:8080/api";
 const MENU = [
     {id: "dashboard", icon: "▦", label: "Tổng quan"},
     {id: "ban-hang", icon: "🛒", label: "Bán hàng tại quầy"},
-    {id: "don-online", icon: "▤", label: "Đơn online"},
     {id: "hoa-don", icon: "▧", label: "Hóa đơn"},
     {id: "khach-hang", icon: "◎", label: "Khách hàng"},
     {id: "danh-gia", icon: "★", label: "Đánh giá"},
@@ -674,7 +680,7 @@ export default function EmployeeDashboard({
 
     // Chỉ tải dữ liệu đơn hàng/sản phẩm khi nhân viên mở chức năng cần dùng.
     useEffect(() => {
-        const needsOperationalData = ["ban-hang", "don-online", "hoa-don", "san-pham"].includes(activeMenu);
+        const needsOperationalData = ["ban-hang", "san-pham"].includes(activeMenu);
         if (!needsOperationalData || dataRequested) return;
         setDataRequested(true);
         loadData();
@@ -841,27 +847,24 @@ export default function EmployeeDashboard({
                                 </Suspense>
                             )}
 
-                            {activeMenu === "don-online" && (
-                                <OnlineOrders
-                                    orders={orders}
-                                    onUpdateOrder={updateOrderStatus}
-                                    onOpenDetail={setSelectedOrder}
-                                />
-                            )}
-
                             {activeMenu === "hoa-don" && (
-                                <HoaDonPage
-                                    orders={orders}
-                                    onOpenDetail={setSelectedOrder}
-                                />
+                                <Suspense fallback={<div className="employee-loading">Đang mở danh sách hóa đơn...</div>}>
+                                    <SharedInvoicePage taiKhoan={taiKhoan} vaiTro="NHAN_VIEN" />
+                                </Suspense>
                             )}
 
                             {activeMenu === "khach-hang" && (
                                 customersLoading && !customersLoaded
                                     ? <div className="employee-loading">Đang tải khách hàng...</div>
                                     : <Suspense fallback={<div className="employee-loading">Đang mở danh sách khách hàng...</div>}>
-                                        <EmployeeCustomers customers={customers}/>
+                                        <SharedCustomerPage />
                                     </Suspense>
+                            )}
+
+                            {activeMenu === "danh-gia" && (
+                                <Suspense fallback={<div className="employee-loading">Đang mở đánh giá...</div>}>
+                                    <EmployeeReviews vaiTro="NHAN_VIEN" />
+                                </Suspense>
                             )}
 
                             {activeMenu === "phan-hoi" && (
@@ -874,13 +877,9 @@ export default function EmployeeDashboard({
                             )}
 
                             {activeMenu === "san-pham" && (
-                                <ProductsPage
-                                    key={productPreset || "all"}
-                                    products={products}
-                                    variants={variants}
-                                    preset={productPreset}
-                                    onMenu={goTo}
-                                />
+                                <Suspense fallback={<div className="employee-loading">Đang mở danh sách sản phẩm...</div>}>
+                                    <EmployeeProducts readOnly />
+                                </Suspense>
                             )}
                         </>
                     )}

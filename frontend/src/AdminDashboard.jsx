@@ -1113,7 +1113,7 @@ function DashboardContent({ eyebrow = "FSHOP ADMIN" }) {
     );
 }
 
-function HoaDonContent({ taiKhoan }) {
+export function HoaDonContent({ taiKhoan, vaiTro = "ADMIN" }) {
     const cachedHoaDons = readAdminSessionCache("hoa-dons");
     const [hoaDons, setHoaDons] = useState(() => Array.isArray(cachedHoaDons) ? cachedHoaDons : []);
     const [loading, setLoading] = useState(() => !Array.isArray(cachedHoaDons));
@@ -1133,8 +1133,8 @@ function HoaDonContent({ taiKhoan }) {
     const [updatingStatus, setUpdatingStatus] = useState(false);
     // Người đang thao tác → ghi vào lịch sử đơn
     const actor = {
-        vaiTro: "ADMIN",
-        nguoiThucHien: taiKhoan?.tenDangNhap || "Admin",
+        vaiTro,
+        nguoiThucHien: taiKhoan?.tenDangNhap || taiKhoan?.hoTen || (vaiTro === "ADMIN" ? "Admin" : "Nhân viên"),
         taiKhoanId: taiKhoan?.id || null,
     };
     const taiHoaDon = async (force = false) => {
@@ -1338,7 +1338,7 @@ function HoaDonContent({ taiKhoan }) {
 
             <div>
                 <div className="admin-eyebrow">
-                    FSHOP ADMIN
+                    {vaiTro === "ADMIN" ? "FSHOP ADMIN" : "FSHOP NHÂN VIÊN"}
                 </div>
                 <h1 style={{ margin: "2px 0 0", fontSize: "24px" }}>
                     Hóa đơn
@@ -1572,7 +1572,11 @@ function HoaDonContent({ taiKhoan }) {
                     {(() => {
                         const ttHienTai = String(selectedHoaDon.trangThai || "").toUpperCase();
                         const loaiHoaDon = String(selectedHoaDon.loaiHoaDon || "").trim().toUpperCase();
-                        const dsChoPhep = layTrangThaiChoPhep(ttHienTai, loaiHoaDon);
+                        const cacTrangThaiDuocPhep = layTrangThaiChoPhep(ttHienTai, loaiHoaDon);
+                        // Nhân viên xử lý quy trình vận hành; các thao tác hủy/hoàn và xác nhận thanh toán dành cho Admin.
+                        const dsChoPhep = vaiTro === "ADMIN"
+                            ? cacTrangThaiDuocPhep
+                            : cacTrangThaiDuocPhep.filter((status) => !["DA_HUY", "HOAN_HANG", "DA_THANH_TOAN"].includes(status));
                         const ketThuc = laTrangThaiKetThuc(ttHienTai, loaiHoaDon);
                         // 🔒 Trạng thái kết thúc → không cho đổi
                         if (ketThuc) {
