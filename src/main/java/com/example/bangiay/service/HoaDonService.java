@@ -2498,6 +2498,84 @@ public class HoaDonService {
         return daLuu;
     }
 
+
+    /**
+     * Xử lý webhook biến động số dư SePay (tài khoản ngân hàng).
+     * Chỉ xác nhận đơn ONLINE chuyển khoản khi tiền vào đúng tài khoản,
+     * đúng số tiền và nội dung có mã hóa đơn HD...; gọi lặp là an toàn.
+     */
+    @Transactional
+    public void xuLyWebhookNganHangSePay(Map<String, Object> payload, String taiKhoanNhan) {
+        if (payload == null || payload.isEmpty()) throw new RuntimeException("Webhook trống");
+        String transferType = String.valueOf(payload.getOrDefault("transferType", ""));
+        if (!"in".equalsIgnoreCase(transferType)) return;
+
+        String account = String.valueOf(payload.getOrDefault("accountNumber", ""));
+        if (taiKhoanNhan == null || taiKhoanNhan.isBlank() || !taiKhoanNhan.equals(account)) {
+            throw new RuntimeException("Giao dịch không thuộc tài khoản TPBank nhận tiền");
+        }
+
+        String content = String.valueOf(payload.getOrDefault("content", ""));
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("(?i)HD[0-9]{8,}")
+                .matcher(content.replaceAll("\\\\s+", ""));
+        if (!matcher.find()) throw new RuntimeException("Nội dung chuyển khoản không có mã hóa đơn FShop");
+        String maHoaDon = matcher.group().toUpperCase(java.util.Locale.ROOT);
+
+        HoaDon hoaDon = hoaDonRepository.findByMaHoaDon(maHoaDon)
+                .orElseThrow(() -> new RuntimeException("Không tìm thấy hóa đơn " + maHoaDon));
+        if (!"ONLINE".equalsIgnoreCase(hoaDon.getLoaiHoaDon())) {
+            throw new RuntimeException("Chỉ tự xác nhận đơn hàng online");
+        }
+        ThanhToan thanhToan = thanhToanRepository.findByHoaDon_Id(hoaDon.getId()).stream()
+                .filter(t -> "CHUYEN_KHOAN".equalsIgnoreCase(t.getPhuongThuc()))
+                .findFirst().orElseThrow(() -> new RuntimeException("Đơn không có thanh toán chuyển khoản"));
+
+        BigDecimal received;
+        try {
+            received = new BigDecimal(String.valueOf(payload.get("transferAmount")));
+        } catch (Exception ex) {
+            throw new RuntimeException("Số tiền giao dịch không hợp lệ");
+        }
+        if (thanhToan.getSoTien() == null || received.compareTo(thanhToan.getSoTien()) != 0) {
+            throw new RuntimeException("Số tiền chuyển khoản không khớp đơn hàng");
+        }
+
+        String transactionId = String.valueOf(payload.getOrDefault("id", ""));
+        if (transactionId.isBlank() || "null".equalsIgnoreCase(transactionId)) {
+            transactionId = String.valueOf(payload.getOrDefault("referenceCode", ""));
+        }
+        if (transactionId.isBlank() || "null".equalsIgnoreCase(transactionId)) {
+            throw new RuntimeException("Thiếu mã giao dịch ngân hàng");
+        }
+
+        if ("DA_THANH_TOAN".equalsIgnoreCase(thanhToan.getTrangThai())) return;
+        if ("DA_HUY".equalsIgnoreCase(hoaDon.getTrangThai())
+                || "DA_HUY".equalsIgnoreCase(thanhToan.getTrangThai())) {
+            throw new RuntimeException("Đơn đã hủy; cần xử lý hoàn tiền/thủ công, không tự xác nhận");
+        }
+
+        thanhToan.setTrangThai("DA_THANH_TOAN");
+        thanhToan.setMaGiaoDich(transactionId);
+        thanhToan.setNgayThanhToan(LocalDateTime.now());
+        thanhToanRepository.save(thanhToan);
+
+        if ("CHO_XAC_NHAN".equalsIgnoreCase(hoaDon.getTrangThai())) {
+            LocalDateTime now = LocalDateTime.now();
+            hoaDon.setTrangThai("DA_XAC_NHAN");
+            hoaDon.setNgayCapNhat(now);
+            HoaDon saved = hoaDonRepository.save(hoaDon);
+            LichSuHoaDon history = new LichSuHoaDon();
+            history.setHoaDon(saved);
+            history.setTrangThai("DA_XAC_NHAN");
+            history.setThoiGian(now);
+            history.setGhiChu("SePay xác nhận tiền đã vào tài khoản TPBank. Hệ thống tự động xác nhận đơn hàng.");
+            history.setVaiTro("HE_THONG");
+            history.setNguoiThucHien("Hệ thống (SePay)");
+            lichSuHoaDonRepository.save(history);
+        }
+    }
+
     @Transactional
     public void xuLyIpnSePay(Map<String, Object> payload) {
 

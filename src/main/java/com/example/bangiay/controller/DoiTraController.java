@@ -20,6 +20,11 @@ public class DoiTraController {
         return ResponseEntity.ok(doiTraService.getAll());
     }
 
+    @GetMapping("/{id}")
+    public ResponseEntity<DoiTraResponse> getDetail(@PathVariable Long id) {
+        return ResponseEntity.ok(doiTraService.getDetail(id));
+    }
+
     @GetMapping("/khach-hang/{khachHangId}")
     public ResponseEntity<List<DoiTraResponse>> getByKhachHang(@PathVariable Long khachHangId) {
         return ResponseEntity.ok(doiTraService.getByKhachHang(khachHangId));

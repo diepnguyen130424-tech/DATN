@@ -5,7 +5,7 @@ import { TOI_DA_TU, TOI_DA_KY_TU, catTu, demTu, vuotGioiHan } from "./textLimit"
 import "./AdminDanhGia.css";
 
 const API = "http://localhost:8080/api";
-const SO_DONG_MOI_TRANG = 5;
+const SO_DONG_MOI_TRANG = 10;
 
 const TRANG_THAI_LOC = [
     { value: "ALL", label: "Tất cả trạng thái" },

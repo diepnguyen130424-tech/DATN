@@ -39,8 +39,23 @@ public class DoiTraService {
 
     @Transactional(readOnly = true)
     public List<DoiTraResponse> getAll() {
+        // EntityGraph nạp trước các quan hệ cần thiết, tránh N+1 query khi dựng danh sách admin.
         return yeuCauRepository.findAllByOrderByNgayTaoDesc()
-                .stream().map(this::toResponse).toList();
+                .stream().map(item -> {
+                    DoiTraResponse response = toResponse(item);
+                    // Danh sách chỉ cần thông tin tổng quan; ảnh và dòng sản phẩm
+                    // được tải riêng khi admin mở chi tiết một yêu cầu.
+                    response.setAnhMinhChung(null);
+                    response.setSanPhamTra(List.of());
+                    return response;
+                }).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public DoiTraResponse getDetail(Long id) {
+        DoiTraYeuCau item = yeuCauRepository.findDetailedById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy yêu cầu hoàn hàng."));
+        return toResponse(item);
     }
 
     @Transactional(readOnly = true)

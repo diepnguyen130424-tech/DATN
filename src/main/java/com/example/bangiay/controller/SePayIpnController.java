@@ -21,6 +21,12 @@ public class SePayIpnController {
     @Value("${sepay.ipn.secret-key:}")
     private String ipnSecretKey;
 
+    @Value("${sepay.bank-webhook.api-key:}")
+    private String bankWebhookApiKey;
+
+    @Value("${sepay.bank-account:20867596002}")
+    private String sepayBankAccount;
+
     // Chỉ bật cho demo đồ án; tắt bằng sepay.demo.enabled=false khi chạy thanh toán thật.
     @Value("${sepay.demo.enabled:false}")
     private boolean demoEnabled;
@@ -148,6 +154,37 @@ public class SePayIpnController {
                     "success", false,
                     "message", e.getMessage() == null ? "Không thể hủy đơn hàng." : e.getMessage()
             ));
+        }
+    }
+
+
+    /**
+     * Webhook biến động số dư ngân hàng từ SePay.
+     * SePay gửi header Authorization: Apikey <key>.
+     */
+    @PostMapping("/bank-webhook")
+    public ResponseEntity<Map<String, Object>> receiveBankWebhook(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestBody(required = false) Map<String, Object> payload) {
+        String expected = "Apikey " + bankWebhookApiKey;
+        if (bankWebhookApiKey == null || bankWebhookApiKey.isBlank()
+                || authorization == null
+                || !MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8),
+                authorization.getBytes(StandardCharsets.UTF_8))) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("success", false, "message", "Unauthorized"));
+        }
+        if (payload == null || payload.isEmpty()) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("success", false, "message", "Empty payload"));
+        }
+        try {
+            hoaDonService.xuLyWebhookNganHangSePay(payload, sepayBankAccount);
+            return ResponseEntity.ok(Map.of("success", true, "message", "Webhook received"));
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "success", false,
+                    "message", e.getMessage() == null ? "Invalid transaction" : e.getMessage()));
         }
     }
 

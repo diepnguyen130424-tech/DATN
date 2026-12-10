@@ -504,12 +504,17 @@ function DashboardContent({ eyebrow = "FSHOP ADMIN" }) {
         return toDateInputValue(new Date(now.getFullYear(), now.getMonth(), 1));
     });
     const [dateTo, setDateTo] = useState(() => toDateInputValue(new Date()));
-    const [dashboardStats, setDashboardStats] = useState(() => readDashboardCache("last"));
-    const [loadingDashboardStats, setLoadingDashboardStats] = useState(() => !readDashboardCache("last"));
     const [exportingExcel, setExportingExcel] = useState(false);
     const [filterStatus, setFilterStatus] = useState("");
     const [filterOrderType, setFilterOrderType] = useState("");
     const [filterPaymentMethod, setFilterPaymentMethod] = useState("");
+    // Chỉ lấy cache đúng khoảng ngày mặc định, tránh hiển thị nhầm số liệu của lần lọc trước.
+    const initialDashboardParams = new URLSearchParams();
+    if (dateFrom) initialDashboardParams.set("tuNgay", dateFrom);
+    if (dateTo) initialDashboardParams.set("denNgay", dateTo);
+    const initialDashboardCacheKey = initialDashboardParams.toString() || "default";
+    const [dashboardStats, setDashboardStats] = useState(() => readDashboardCache(initialDashboardCacheKey));
+    const [loadingDashboardStats, setLoadingDashboardStats] = useState(() => !readDashboardCache(initialDashboardCacheKey));
 
     // Một API backend trả số liệu đã tổng hợp, tránh gọi chi tiết từng hóa đơn/SP.
     useEffect(() => {
@@ -557,14 +562,25 @@ function DashboardContent({ eyebrow = "FSHOP ADMIN" }) {
     const revenueMap = new Map(
         (dashboardStats?.revenueByDate || []).map((item) => [item.date, Number(item.revenue || 0)])
     );
+    // Biểu đồ sử dụng toàn bộ khoảng ngày đang lọc, không cố định 7 ngày cuối.
+    // Tạo đủ từng ngày, kể cả ngày không phát sinh đơn, để người dùng đối chiếu dữ liệu.
     const chartEndDate = dateTo ? new Date(`${dateTo}T00:00:00`) : new Date();
-    const revenueByDay = Array.from({ length: 7 }, (_, index) => {
-        const date = new Date(chartEndDate);
-        date.setDate(chartEndDate.getDate() - (6 - index));
+    const chartStartDate = dateFrom
+        ? new Date(`${dateFrom}T00:00:00`)
+        : new Date(chartEndDate.getFullYear(), chartEndDate.getMonth(), chartEndDate.getDate() - 6);
+    const validChartRange = !Number.isNaN(chartStartDate.getTime())
+        && !Number.isNaN(chartEndDate.getTime())
+        && chartStartDate <= chartEndDate;
+    const chartDayCount = validChartRange
+        ? Math.floor((chartEndDate - chartStartDate) / 86400000) + 1
+        : 0;
+    const revenueByDay = Array.from({ length: chartDayCount }, (_, index) => {
+        const date = new Date(chartStartDate);
+        date.setDate(chartStartDate.getDate() + index);
         return {
             date,
             revenue: revenueMap.get(toDateInputValue(date)) || 0,
-            label: date.toLocaleDateString("vi-VN", { weekday: "short" })
+            label: date.toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit" })
         };
     });
     const maxRevenue = Math.max(...revenueByDay.map((item) => item.revenue), 1);
@@ -802,7 +818,7 @@ function DashboardContent({ eyebrow = "FSHOP ADMIN" }) {
                             <h2>Doanh thu</h2>
 
                             <p>
-                                Doanh thu 7 ngày cuối trong khoảng thời gian đã chọn
+                                Doanh thu trong toàn bộ khoảng thời gian đã chọn
                             </p>
                         </div>
 
@@ -831,7 +847,7 @@ function DashboardContent({ eyebrow = "FSHOP ADMIN" }) {
                             ))}
                         </div>
 
-                        <div className="chart-main">
+                        <div className="chart-main" style={{ overflowX: "auto" }}>
                             <div className="chart-grid-lines">
                                 <i />
                                 <i />
@@ -840,7 +856,13 @@ function DashboardContent({ eyebrow = "FSHOP ADMIN" }) {
                                 <i />
                             </div>
 
-                            <div className="chart-bars">
+                            <div
+                                className="chart-bars"
+                                style={{
+                                    width: `${Math.max(100, revenueByDay.length * 48)}px`,
+                                    right: "auto"
+                                }}
+                            >
                                 {revenueByDay.map(
                                     (item) => (
                                         <div

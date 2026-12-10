@@ -1,9 +1,13 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import "./EmployeeDashboard.css";
-import { EmployeeOverview, ProductsPage } from "./EmployeeOverviewProducts.jsx";
-import EmployeeCounterSale from "./EmployeeCounterSale";
-import EmployeeCustomers from "./EmployeeCustomers";
-import AdminDanhGia from "./AdminDanhGia";
+import { ProductsPage } from "./EmployeeOverviewProducts.jsx";
+
+// Dùng chung đúng Dashboard tổng quan của Admin để số liệu và giao diện luôn đồng bộ.
+const AdminOverview = lazy(() =>
+    import("./AdminDashboard").then((module) => ({ default: module.DashboardContent }))
+);
+const EmployeeCounterSale = lazy(() => import("./EmployeeCounterSale"));
+const EmployeeCustomers = lazy(() => import("./EmployeeCustomers"));
 
 // Chỉ tải phần chat khi nhân viên mở trang phản hồi.
 const EmployeeChat = lazy(() => import("./EmployeeChat"));
@@ -580,10 +584,13 @@ export default function EmployeeDashboard({
     const [employees, setEmployees] = useState([]);
     const [orders, setOrders] = useState([]);
     const [customers, setCustomers] = useState([]);
+    const [customersLoaded, setCustomersLoaded] = useState(false);
+    const [customersLoading, setCustomersLoading] = useState(false);
     const [products, setProducts] = useState([]);
     const [variants, setVariants] = useState([]);
     const [productPreset, setProductPreset] = useState(null);
-    const [loading, setLoading] = useState(true);
+    const [loading, setLoading] = useState(false);
+    const [dataRequested, setDataRequested] = useState(false);
     const [selectedOrder, setSelectedOrder] = useState(null);
     const [error, setError] = useState("");
     const [chatUnread, setChatUnread] = useState(0);
@@ -603,38 +610,36 @@ export default function EmployeeDashboard({
             if (!silent) setLoading(true);
             setError("");
 
-            const [employeeData, orderData, customerData, productBundle, variantData] =
-                await Promise.all([
-                    readJson(`${API}/nhan-vien`),
-                    readJson(`${API}/hoa-don`),
-                    readJson(`${API}/khach-hang`),
-                    // Ưu tiên lấy sản phẩm kèm biến thể trong cùng API để POS không
-                    // phải ghép hai nguồn dữ liệu độc lập và tránh tồn kho = 0 giả.
-                    readJson(`${API}/san-pham/kem-bien-the`).catch(async () => {
-                        const [productRows, variantRows] = await Promise.all([
-                            readJson(`${API}/san-pham`),
-                            readJson(`${API}/san-pham-chi-tiet`).catch(() => []),
-                        ]);
-                        const byProduct = {};
-                        (Array.isArray(productRows) ? productRows : []).forEach((p) => {
-                            byProduct[String(p.id)] = [];
-                        });
-                        (Array.isArray(variantRows) ? variantRows : []).forEach((v) => {
-                            const id = v?.sanPham?.id;
-                            if (id != null && Object.prototype.hasOwnProperty.call(byProduct, String(id))) {
-                                byProduct[String(id)].push(v);
-                            }
-                        });
-                        return (Array.isArray(productRows) ? productRows : []).map((p) => ({
-                            ...p,
-                            chiTiets: byProduct[String(p.id)] || [],
-                        }));
-                    }),
-                    readJson(`${API}/san-pham-chi-tiet`).catch(() => []),
-                ]);
+            // Chỉ tải đơn hàng và sản phẩm khi nhân viên mở chức năng cần dùng.
+            // Dashboard tổng quan dùng trực tiếp component thống kê chung với Admin.
+            const [orderData, productBundle] = await Promise.all([
+                readJson(`${API}/hoa-don/admin/danh-sach`),
+                readJson(`${API}/san-pham/kem-bien-the`).catch(async () => {
+                    const [productRows, variantRows] = await Promise.all([
+                        readJson(`${API}/san-pham`),
+                        readJson(`${API}/san-pham-chi-tiet`).catch(() => []),
+                    ]);
+                    const byProduct = {};
+                    (Array.isArray(productRows) ? productRows : []).forEach((p) => {
+                        byProduct[String(p.id)] = [];
+                    });
+                    (Array.isArray(variantRows) ? variantRows : []).forEach((v) => {
+                        const id = v?.sanPham?.id;
+                        if (id != null && Object.prototype.hasOwnProperty.call(byProduct, String(id))) {
+                            byProduct[String(id)].push(v);
+                        }
+                    });
+                    return (Array.isArray(productRows) ? productRows : []).map((p) => ({
+                        ...p,
+                        chiTiets: byProduct[String(p.id)] || [],
+                    }));
+                }),
+            ]);
             const productData = Array.isArray(productBundle) ? productBundle : [];
+            const variantData = productData.flatMap((product) =>
+                Array.isArray(product?.chiTiets) ? product.chiTiets : []
+            );
 
-            setEmployees(Array.isArray(employeeData) ? employeeData : []);
             setOrders(
                 (Array.isArray(orderData) ? orderData : []).sort(
                     (a, b) =>
@@ -642,7 +647,6 @@ export default function EmployeeDashboard({
                         new Date(a.ngayLap || a.ngayCapNhat || 0)
                 )
             );
-            setCustomers(Array.isArray(customerData) ? customerData : []);
             setProducts(productData.map((p) => ({
                 ...p,
                 chiTiets: Array.isArray(p.chiTiets) ? p.chiTiets : [],
@@ -656,9 +660,45 @@ export default function EmployeeDashboard({
         }
     };
 
+    // Tải thông tin nhân viên riêng để thanh tài khoản hiển thị đúng tên,
+    // không chặn Dashboard tổng quan trong lúc tải đơn hàng và sản phẩm.
     useEffect(() => {
-        loadData();
+        let cancelled = false;
+        readJson(`${API}/nhan-vien`)
+            .then((data) => {
+                if (!cancelled) setEmployees(Array.isArray(data) ? data : []);
+            })
+            .catch((err) => console.warn("Không thể tải thông tin nhân viên:", err));
+        return () => { cancelled = true; };
     }, []);
+
+    // Chỉ tải dữ liệu đơn hàng/sản phẩm khi nhân viên mở chức năng cần dùng.
+    useEffect(() => {
+        const needsOperationalData = ["ban-hang", "don-online", "hoa-don", "san-pham"].includes(activeMenu);
+        if (!needsOperationalData || dataRequested) return;
+        setDataRequested(true);
+        loadData();
+    }, [activeMenu, dataRequested]);
+
+    // Chỉ tải danh sách khách hàng khi mở đúng chức năng này.
+    useEffect(() => {
+        if (activeMenu !== "khach-hang" || customersLoaded) return;
+        let cancelled = false;
+        setCustomersLoading(true);
+        readJson(`${API}/khach-hang`)
+            .then((data) => {
+                if (cancelled) return;
+                setCustomers(Array.isArray(data) ? data : []);
+                setCustomersLoaded(true);
+            })
+            .catch((err) => {
+                if (!cancelled) setError(err.message || "Không thể tải danh sách khách hàng.");
+            })
+            .finally(() => {
+                if (!cancelled) setCustomersLoading(false);
+            });
+        return () => { cancelled = true; };
+    }, [activeMenu, customersLoaded]);
 
     // Đếm tin nhắn khách chưa đọc để hiện huy hiệu ở menu (khi không ở trang Phản hồi)
     useEffect(() => {
@@ -786,23 +826,19 @@ export default function EmployeeDashboard({
                     ) : (
                         <>
                             {activeMenu === "dashboard" && (
-                                <EmployeeOverview
-                                    orders={orders}
-                                    products={products}
-                                    variants={variants}
-                                    onMenu={goTo}
-                                    onOpenDetail={setSelectedOrder}
-                                    onUpdateOrder={updateOrderStatus}
-                                    onRefresh={() => loadData(true)}
-                                />
+                                <Suspense fallback={<div className="employee-loading">Đang mở tổng quan...</div>}>
+                                    <AdminOverview eyebrow="FSHOP NHÂN VIÊN" />
+                                </Suspense>
                             )}
 
                             {activeMenu === "ban-hang" && (
-                                <EmployeeCounterSale
-                                    products={products}
-                                    variants={variants}
-                                    onRefresh={() => loadData(true)}
-                                />
+                                <Suspense fallback={<div className="employee-loading">Đang mở bán hàng tại quầy...</div>}>
+                                    <EmployeeCounterSale
+                                        products={products}
+                                        variants={variants}
+                                        onRefresh={() => loadData(true)}
+                                    />
+                                </Suspense>
                             )}
 
                             {activeMenu === "don-online" && (
@@ -821,7 +857,11 @@ export default function EmployeeDashboard({
                             )}
 
                             {activeMenu === "khach-hang" && (
-                                <EmployeeCustomers customers={customers}/>
+                                customersLoading && !customersLoaded
+                                    ? <div className="employee-loading">Đang tải khách hàng...</div>
+                                    : <Suspense fallback={<div className="employee-loading">Đang mở danh sách khách hàng...</div>}>
+                                        <EmployeeCustomers customers={customers}/>
+                                    </Suspense>
                             )}
 
                             {activeMenu === "phan-hoi" && (

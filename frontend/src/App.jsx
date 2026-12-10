@@ -162,10 +162,6 @@ const danhMuc = [
 
 const thuongHieu = ["Nike", "adidas", "Puma Sport", "Converse"];
 
-function layTenThuongHieu(sp) {
-    return String(sp?.thuongHieu?.tenThuongHieu || sp?.tenThuongHieu || "").trim().toLowerCase();
-}
-
 function layAnhTheoMau(sp, mau) {
     // Ảnh local trong frontend/public/images/products.
     // Tên file khớp chính xác với 8 ảnh hiện có trong thư mục.
@@ -215,7 +211,7 @@ function layAnhTheoMau(sp, mau) {
         const candidates = danhSachAnh[brandKey][mauCanLay];
 
         if (candidates.length > 0) {
-            let index = 0;
+            let index;
 
             // Converse: ưu tiên đúng kiểu cổ cao / cổ thấp theo tên sản phẩm.
             if (brandKey === "converse" && mauCanLay === "den") {
@@ -668,7 +664,7 @@ function AppInner() {
         setPage("home");
     };
 
-    const taiSanPham = async ({ force = false } = {}) => {
+    const taiSanPham = async () => {
         const cached = readAppCache("products");
         if (cached) {
             setSanPhams(cached);
@@ -743,7 +739,7 @@ function AppInner() {
         trangTruoc.current = page;
         if (leavingAdmin) {
             // Hiện cache trước, cập nhật dữ liệu nền sau khi quản trị viên thay đổi dữ liệu.
-            taiSanPham({ force: true });
+            taiSanPham();
             taiDanhMucThuongHieu();
             taiKhuyenMaiActive();
         }
@@ -2028,7 +2024,7 @@ function Home({ sanPhams, loading, xemSanPham, themVaoGio, setPage,
     </>);
 }
 
-function ProductCard({ sanPham, index, xemSanPham, themVaoGio, selectedColor = "", selectedSize = "",
+function ProductCard({ sanPham, index, xemSanPham, selectedColor = "", selectedSize = "",
                          isFavorite = false, toggleYeuThich = () => {}, khuyenMaiActive = null }) {
     const chiTiets = Array.isArray(sanPham?.chiTiets) ? sanPham.chiTiets.filter(isVariantHoatDong) : [];
     const nz = (v) => String(v || "").trim().toLowerCase();
@@ -2614,9 +2610,6 @@ function ProductDetail({ sanPham, themVaoGio, setPage, khuyenMaiActive = null, s
                                             );
                                         })}
                                     </div>
-                                    <button type="button" className="size-guide-link" onClick={() => setShowSizeGuide(true)}>
-                                        📏 Hướng dẫn chọn size <span>›</span>
-                                    </button>
                                 </div>
                             )}
 
@@ -3481,8 +3474,6 @@ function Checkout({ gioHang, gioHangId, setPage, setGioHang, setSelectedVariantI
     const [dangTaiVoucher, setDangTaiVoucher] = useState(false);
     const [loiTaiVoucher, setLoiTaiVoucher] = useState("");
     const [showVoucherList, setShowVoucherList] = useState(false);
-    const [voucherList, setVoucherList] = useState([]);
-    const [loadingVoucherList, setLoadingVoucherList] = useState(false);
     const MAX_VOUCHER = 1;
     const diaChiDangChon = addresses.find((a) => String(a.id) === String(selectedAddressId));
     const phiShipDiaChi = Number(shipInfo?.phiShip ?? diaChiDangChon?.phiShip ?? phiShipMoi ?? PHI_SHIP_MAC_DINH);
@@ -3491,16 +3482,17 @@ function Checkout({ gioHang, gioHangId, setPage, setGioHang, setSelectedVariantI
        Mọi voucher freeship (loại FREESHIP, hoặc mã FREE... giảm tiền) đều chỉ được trừ TỐI ĐA bằng phí ship,
        trừ hết ship rồi thì không trừ lấn sang tiền sản phẩm -> hiển thị giống nhau: "Giảm giá (mã) -phí ship". */
     const coVoucherTruShip = vouchers.some((v) => !voucherLoi[v.id] && (laVoucherFreeshipThat(v) || isVoucherFreeship(v)));
-    let shipConLai = phiShipDiaChi;
-    const tienGiam = vouchers.reduce((s, v) => {
-        if (voucherLoi[v.id]) return s;
-        let g;
-        if (laVoucherFreeshipThat(v)) g = shipConLai;                                              // FREESHIP: trừ hết phí ship
-        else if (isVoucherFreeship(v)) g = Math.max(0, Math.min(Number(v.tienGiam || 0), shipConLai)); // kiểu freeship: tối đa bằng phí ship
-        else return s + Number(v.tienGiam || 0);                                                   // voucher giảm giá thường
-        shipConLai -= g;
-        return s + g;
-    }, 0);
+    const { total: tienGiam } = vouchers.reduce((state, v) => {
+        if (voucherLoi[v.id]) return state;
+        if (laVoucherFreeshipThat(v)) {
+            return { total: state.total + state.shipRemaining, shipRemaining: 0 };
+        }
+        if (isVoucherFreeship(v)) {
+            const giamShip = Math.max(0, Math.min(Number(v.tienGiam || 0), state.shipRemaining));
+            return { total: state.total + giamShip, shipRemaining: state.shipRemaining - giamShip };
+        }
+        return { ...state, total: state.total + Number(v.tienGiam || 0) };
+    }, { total: 0, shipRemaining: phiShipDiaChi });
 
     const tongTienSale = gioHang.reduce((sum, it) => {
         const { gia } = tinhGiaItem(it, khuyenMaiActive);
@@ -3512,22 +3504,19 @@ function Checkout({ gioHang, gioHangId, setPage, setGioHang, setSelectedVariantI
     useEffect(() => {
         const loadVoucherList = async (lanDau = true) => {
             try {
-                if (lanDau) { setLoadingVoucherList(true); setDangTaiVoucher(true); }
+                if (lanDau) setDangTaiVoucher(true);
                 const res = await fetch(`${API}/ma-giam-gia/dang-hoat-dong`, { cache: "no-store" });
                 if (!res.ok) throw new Error("Không tải được voucher");
                 const data = await res.json();
                 const activeVouchers = Array.isArray(data) ? data : [];
-                setVoucherList(activeVouchers);
                 setDanhSachVoucherActive(activeVouchers);
                 setLoiTaiVoucher("");
             } catch (e) {
                 console.error(e);
                 if (!lanDau) return; // làm mới nền bị lỗi: giữ nguyên danh sách cũ
-                setVoucherList([]);
                 setDanhSachVoucherActive([]);
                 setLoiTaiVoucher("Không tải được danh sách voucher.");
             } finally {
-                setLoadingVoucherList(false);
                 setDangTaiVoucher(false);
             }
         };
@@ -3757,37 +3746,6 @@ function Checkout({ gioHang, gioHangId, setPage, setGioHang, setSelectedVariantI
 
     const hienThiPT = (pt) => pt === "CHUYEN_KHOAN" ? "Chuyển khoản qua SePay" : "Tiền mặt khi nhận hàng";
 
-    // SePay yêu cầu gửi các trường thanh toán bằng HTTP POST, không đưa lên query string.
-    const guiFormSePay = (checkoutData) => {
-        if (!checkoutData || typeof checkoutData !== "object" || Array.isArray(checkoutData)) {
-            throw new Error("Dữ liệu checkout SePay không hợp lệ.");
-        }
-        const checkoutUrl = checkoutData.checkoutUrl;
-        if (typeof checkoutUrl !== "string" || !/^https:\/\//i.test(checkoutUrl)) {
-            throw new Error("Backend chưa trả về checkoutUrl hợp lệ từ SePay.");
-        }
-
-        const form = document.createElement("form");
-        form.method = "POST";
-        form.action = checkoutUrl;
-        form.acceptCharset = "UTF-8";
-        form.style.display = "none";
-
-        Object.entries(checkoutData).forEach(([key, value]) => {
-            if (key === "checkoutUrl" || value === null || value === undefined) return;
-            if (typeof value === "object") return;
-
-            const input = document.createElement("input");
-            input.type = "hidden";
-            input.name = key;
-            input.value = String(value);
-            form.appendChild(input);
-        });
-
-        document.body.appendChild(form);
-        form.submit();
-    };
-
     const datHang = async () => {
         if (!gioHang || gioHang.length === 0) { alert("Chưa có sản phẩm nào"); setPage("cart"); return; }
         // ⭐ KIỂM TRA LẦN CUỐI TRƯỚC KHI ĐẶT HÀNG XEM CÓ SP NÀO NGỪNG BÁN KHÔNG
@@ -3927,11 +3885,17 @@ function Checkout({ gioHang, gioHangId, setPage, setGioHang, setSelectedVariantI
                 if (setSelectedVariantIds) {
                     setSelectedVariantIds((p) => p.filter((id) => !variantIdsDat.includes(id)));
                 }
+                // Lưu hạn thanh toán ngay khi API tạo đơn thành công.
+                // Không dùng ngayLap từ API để khởi tạo đồng hồ ở component vì state
+                // ban đầu có thể bằng 0 và effect tự hủy chạy trước khi đồng hồ cập nhật.
+                const khoaHanThanhToan = `fshop_sepay_deadline_${hoaDonId}`;
+                const hanThanhToan = Date.now() + 5 * 60 * 1000;
+                try { localStorage.setItem(khoaHanThanhToan, String(hanThanhToan)); } catch { /* bỏ qua nếu trình duyệt chặn storage */ }
                 setDemoPayment({
                     hoaDonId,
                     maHoaDon,
                     soTien: Number(hoaDon?.tongThanhToan ?? tongThanhToan),
-                    ngayLap: hoaDon?.ngayLap || hoaDon?.ngayCapNhat || new Date().toISOString(),
+                    hanThanhToan,
                 });
                 return;
             }
@@ -4333,7 +4297,7 @@ ${invoiceHtml.outerHTML}
                 hoaDonId={demoPayment.hoaDonId}
                 maHoaDon={demoPayment.maHoaDon}
                 soTien={demoPayment.soTien}
-                ngayLap={demoPayment.ngayLap}
+                hanThanhToan={demoPayment.hanThanhToan}
                 onHome={() => setPage("home")}
             />
         );
@@ -4789,50 +4753,75 @@ ${invoiceHtml.outerHTML}
 }
 
 
-function SePayDemoPayment({ hoaDonId, maHoaDon, soTien, ngayLap, onHome }) {
+function SePayDemoPayment({ hoaDonId, maHoaDon, soTien, hanThanhToan, onHome }) {
     const [dangXacNhan, setDangXacNhan] = useState(false);
     const [daThanhToan, setDaThanhToan] = useState(false);
     const [daHuy, setDaHuy] = useState(false);
     const [dangHuy, setDangHuy] = useState(false);
     const [loi, setLoi] = useState("");
-    const mocTaoDonRef = useRef(Number.isFinite(Date.parse(ngayLap || ""))
-        ? Date.parse(ngayLap)
-        : Date.now());
-    const hanThanhToanRef = useRef(mocTaoDonRef.current + 5 * 60 * 1000);
-    const [thoiGianConLai, setThoiGianConLai] = useState(() =>
-        Math.max(0, Math.ceil((hanThanhToanRef.current - Date.now()) / 1000))
-    );
+    const hanThanhToanRef = useRef(null);
+    // Không khởi tạo bằng 0: nếu không, effect tự hủy có thể chạy ngay ở lần render đầu.
+    const [thoiGianConLai, setThoiGianConLai] = useState(300);
+    const dongHoDaKhoiTaoRef = useRef(false);
     const daTuDongHuyRef = useRef(false);
 
-    // Đếm ngược theo thời điểm tạo hóa đơn trong database, không reset khi render.
+    // Đồng hồ dùng deadline đã tạo cùng hóa đơn và lưu theo ID để F5 không làm mới 5 phút.
     useEffect(() => {
+        const khoaHanThanhToan = `fshop_sepay_deadline_${hoaDonId}`;
+        let mocHetHan = Number(hanThanhToan);
+        if (!Number.isFinite(mocHetHan) || mocHetHan <= 0) {
+            try { mocHetHan = Number(localStorage.getItem(khoaHanThanhToan)); } catch { mocHetHan = NaN; }
+        }
+        // Dự phòng cho trường hợp mở lại trang từ một nguồn không truyền deadline.
+        if (!Number.isFinite(mocHetHan) || mocHetHan <= 0) {
+            mocHetHan = Date.now() + 5 * 60 * 1000;
+            try { localStorage.setItem(khoaHanThanhToan, String(mocHetHan)); } catch { /* bỏ qua nếu storage bị chặn */ }
+        }
+        hanThanhToanRef.current = mocHetHan;
+
         const capNhatDongHo = () => {
+            if (hanThanhToanRef.current == null) return;
             setThoiGianConLai(Math.max(0, Math.ceil((hanThanhToanRef.current - Date.now()) / 1000)));
+            dongHoDaKhoiTaoRef.current = true;
         };
         capNhatDongHo();
         const timer = window.setInterval(capNhatDongHo, 250);
         return () => window.clearInterval(timer);
-    }, []);
+    }, [hoaDonId, hanThanhToan]);
 
     const phutConLai = String(Math.floor(thoiGianConLai / 60)).padStart(2, "0");
     const giayConLai = String(thoiGianConLai % 60).padStart(2, "0");
 
-    // QR hoa văn chỉ để minh họa giao diện, không phải QR ngân hàng.
-    const qrMatrix = Array.from({ length: 29 }, (_, row) =>
-        Array.from({ length: 29 }, (_, col) => {
-            const finderAt = (top, left) => {
-                const y = row - top, x = col - left;
-                if (x < 0 || x > 6 || y < 0 || y > 6) return null;
-                return x === 0 || x === 6 || y === 0 || y === 6 ||
-                    (x >= 2 && x <= 4 && y >= 2 && y <= 4);
-            };
-            const a = finderAt(1, 1), b = finderAt(1, 21), c = finderAt(21, 1);
-            if (a !== null) return a;
-            if (b !== null) return b;
-            if (c !== null) return c;
-            return ((row * 17 + col * 31 + row * col * 7) % 13) < 6;
-        })
-    );
+    // Dùng đúng mã VietQR TPBank do chủ cửa hàng cung cấp.
+    // Đây là QR tĩnh: khách cần nhập đúng số tiền và nội dung đơn hàng bên cạnh.
+    const qrImageUrl = "/images/qr-tpbank-cua-hang.webp";
+
+    // Theo dõi trạng thái thanh toán; khi webhook SePay xác nhận tiền vào,
+    // giao diện tự chuyển sang trạng thái thành công mà khách không cần bấm.
+    useEffect(() => {
+        if (!hoaDonId || daThanhToan || daHuy) return;
+        let active = true;
+        const kiemTra = async () => {
+            try {
+                const response = await fetch(`${API}/sepay/payment-status/${hoaDonId}`, {
+                    headers: { Accept: "application/json" }, cache: "no-store",
+                });
+                if (!response.ok) return;
+                const data = await response.json();
+                if (!active) return;
+                if (String(data?.trangThaiThanhToan || "").toUpperCase() === "DA_THANH_TOAN") {
+                    setDaThanhToan(true);
+                } else if (String(data?.trangThaiDonHang || "").toUpperCase() === "DA_HUY") {
+                    setDaHuy(true);
+                }
+            } catch (error) {
+                console.warn("Không thể cập nhật trạng thái thanh toán:", error);
+            }
+        };
+        kiemTra();
+        const timer = window.setInterval(kiemTra, 5000);
+        return () => { active = false; window.clearInterval(timer); };
+    }, [hoaDonId, daThanhToan, daHuy]);
 
     const xacNhanThanhToanDemo = async () => {
         if (dangXacNhan || dangHuy || daThanhToan || daHuy || thoiGianConLai <= 0) return;
@@ -4880,7 +4869,7 @@ function SePayDemoPayment({ hoaDonId, maHoaDon, soTien, ngayLap, onHome }) {
 
     // Khi hết 5 phút, tự gọi backend hủy đơn để hoàn kho; backend scheduler là lớp bảo vệ dự phòng.
     useEffect(() => {
-        if (thoiGianConLai > 0 || daThanhToan || daHuy || dangXacNhan || dangHuy || daTuDongHuyRef.current) return;
+        if (!dongHoDaKhoiTaoRef.current || thoiGianConLai > 0 || daThanhToan || daHuy || dangXacNhan || dangHuy || daTuDongHuyRef.current) return;
         daTuDongHuyRef.current = true;
         huyDonHangDemo(true);
     }, [thoiGianConLai, daThanhToan, daHuy, dangXacNhan, dangHuy]);
@@ -4927,10 +4916,7 @@ function SePayDemoPayment({ hoaDonId, maHoaDon, soTien, ngayLap, onHome }) {
                                     <span className="sepay-corner corner-tr" />
                                     <span className="sepay-corner corner-bl" />
                                     <span className="sepay-corner corner-br" />
-                                    <svg viewBox="0 0 29 29" role="img" aria-label="QR minh họa, không thể quét thanh toán thật" className="sepay-qr-svg" shapeRendering="crispEdges">
-                                        <rect width="29" height="29" fill="#fff" />
-                                        {qrMatrix.flatMap((row, r) => row.map((on, c) => on ? <rect key={`${r}-${c}`} x={c} y={r} width="1" height="1" fill="#10131b" /> : null))}
-                                    </svg>
+                                    <img src="/images/maqr.png" alt="QR TPBank" className="sepay-qr-svg" style={{ width: "100%", maxWidth: 320, height: "auto", display: "block", objectFit: "contain" }} />
                                 </div>
                                 <div className={`sepay-qr-expiry ${thoiGianConLai === 0 ? "is-expired" : ""}`}>
                                     <span>◷</span>
@@ -4946,7 +4932,7 @@ function SePayDemoPayment({ hoaDonId, maHoaDon, soTien, ngayLap, onHome }) {
                                 <div className="sepay-detail-body">
                                     <div className="sepay-detail-row">
                                         <span><b>⌂</b> Ngân hàng</span>
-                                        <strong>Giày FbShop</strong>
+                                        <strong>TPBank</strong>
                                     </div>
                                     <div className="sepay-detail-row">
                                         <span><b>▣</b> Mã đơn hàng</span>
@@ -4956,6 +4942,7 @@ function SePayDemoPayment({ hoaDonId, maHoaDon, soTien, ngayLap, onHome }) {
                                         <span><b>♙</b> Nội dung chuyển khoản</span>
                                         <strong>{noiDung}</strong>
                                     </div>
+                                    <div className="sepay-safe-note" style={{ margin: "10px 0", lineHeight: 1.6 }}>Quét mã TPBank của cửa hàng, nhập đúng số tiền và nội dung chuyển khoản hiển thị ở trên để hệ thống tự đối soát.</div>
                                     <div className="sepay-amount-box">
                                         <span>💰 &nbsp;Tổng thanh toán</span>
                                         <strong>{formatGia(soTien)}</strong>
@@ -5095,6 +5082,7 @@ function OrderHistory({ taiKhoan, setPage, onRequestReturn }) {
     const khachHangId = taiKhoan?.khachHangId;
 
     const statusMap = {
+        DA_HOAN: { label: "Đã hoàn", step: 0, className: "returned" },
         CHO_XAC_NHAN: { label: "Chờ xác nhận", step: 1, className: "waiting" },
         DA_XAC_NHAN: { label: "Đã xác nhận", step: 2, className: "confirmed" },
         DANG_CHUAN_BI: { label: "Đang chuẩn bị", step: 3, className: "preparing" },
@@ -5108,9 +5096,15 @@ function OrderHistory({ taiKhoan, setPage, onRequestReturn }) {
         String(value || "").trim().toUpperCase().normalize("NFD")
             .replace(/[\u0300-\u036f]/g, "").replace(/[\s-]+/g, "_");
 
+    // Trạng thái "Đã hoàn" lấy từ yêu cầu hoàn hàng đã hoàn tất,
+    // không thay đổi trạng thái gốc của hóa đơn.
+    const getStatusKey = (order) => order?.__daHoanHang
+        ? "DA_HOAN"
+        : normalizeStatus(order?.trangThai || order?.trangThaiDonHang || order?.trangThaiHoaDon);
+
     const getStatus = (order) => {
         const raw = order?.trangThai || order?.trangThaiDonHang || order?.trangThaiHoaDon;
-        const key = normalizeStatus(raw);
+        const key = getStatusKey(order);
         return statusMap[key] || { label: raw || "Chưa cập nhật", step: 1, className: "unknown" };
     };
 
@@ -5151,6 +5145,7 @@ function OrderHistory({ taiKhoan, setPage, onRequestReturn }) {
         ["DANG_CHUAN_BI", "Đang chuẩn bị"],
         ["DANG_GIAO", "Đang giao"],
         ["DA_GIAO", "Đã giao"],
+        ["DA_HOAN", "Đã hoàn"],
         ["DA_HUY", "Đã hủy"],
     ];
 
@@ -5174,9 +5169,7 @@ function OrderHistory({ taiKhoan, setPage, onRequestReturn }) {
         const matchesSearch = !keyword || searchableValues.some((value) =>
             String(value ?? "").toLocaleLowerCase("vi-VN").includes(keyword)
         );
-        const status = normalizeStatus(
-            order?.trangThai || order?.trangThaiDonHang || order?.trangThaiHoaDon
-        );
+        const status = getStatusKey(order);
         const matchesStatus = statusFilter === "ALL" || status === statusFilter;
         return matchesSearch && matchesStatus;
     });
@@ -5320,7 +5313,29 @@ function OrderHistory({ taiKhoan, setPage, onRequestReturn }) {
             const updates = Array.isArray(data) ? data : Array.isArray(data?.content) ? data.content : [];
             const byId = new Map(cachedOrders.map((item) => [String(getOrderId(item)), item]));
             updates.forEach((item) => byId.set(String(getOrderId(item)), item));
-            const list = Array.from(byId.values()).filter((item) => getOrderId(item));
+            let list = Array.from(byId.values()).filter((item) => getOrderId(item));
+
+            // Yêu cầu hoàn hàng được lưu riêng với hóa đơn. Chỉ gắn nhãn
+            // "Đã hoàn" khi yêu cầu tương ứng đã đạt trạng thái HOAN_TAT.
+            try {
+                const returnResponse = await fetch(`${API}/doi-tra/khach-hang/${khachHangId}`);
+                if (returnResponse.ok) {
+                    const returnRequests = await returnResponse.json();
+                    const completedInvoiceIds = new Set(
+                        (Array.isArray(returnRequests) ? returnRequests : [])
+                            .filter((request) => normalizeStatus(request?.trangThai) === "HOAN_TAT")
+                            .map((request) => String(request?.hoaDonId ?? request?.hoaDon?.id ?? ""))
+                            .filter(Boolean)
+                    );
+                    list = list.map((item) => ({
+                        ...item,
+                        __daHoanHang: completedInvoiceIds.has(String(getOrderId(item))),
+                    }));
+                }
+            } catch (returnSyncError) {
+                console.warn("Không thể đồng bộ trạng thái hoàn hàng:", returnSyncError);
+            }
+
             list.sort((a, b) => {
                 const da = new Date(a?.ngayLap || a?.ngayTao || 0).getTime();
                 const db = new Date(b?.ngayLap || b?.ngayTao || 0).getTime();
@@ -5478,7 +5493,7 @@ function OrderHistory({ taiKhoan, setPage, onRequestReturn }) {
                                     const count = key === "ALL"
                                         ? orders.length
                                         : orders.filter((order) =>
-                                            normalizeStatus(order?.trangThai || order?.trangThaiDonHang || order?.trangThaiHoaDon) === key
+                                            getStatusKey(order) === key
                                         ).length;
                                     return (
                                         <button type="button" key={key}

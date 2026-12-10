@@ -10,7 +10,10 @@ import java.time.LocalDateTime;
  * Mỗi dòng chi tiết hóa đơn chỉ được đánh giá 1 lần, và chỉ khi khách đã nhận hàng.
  */
 @Entity
-@Table(name = "danh_gia")
+@Table(name = "danh_gia", indexes = {
+        @Index(name = "idx_danh_gia_trang_thai_ngay_tao", columnList = "trang_thai, ngay_tao"),
+        @Index(name = "idx_danh_gia_so_sao_trang_thai_ngay_tao", columnList = "so_sao, trang_thai, ngay_tao")
+})
 @Getter
 @Setter
 @NoArgsConstructor

@@ -864,21 +864,36 @@ const STORAGE_KEY = "fshop_pos_orders_v1";
 const MAX_TABS = 5;
 const PAGE_SIZE = 40;
 
-const isSellable = (v) =>
-    Number(v?.soLuongTon || 0) > 0 &&
-    ["HOAT_DONG", "ACTIVE"].includes(String(v?.trangThai || "").toUpperCase());
+const isActiveStatus = (status) =>
+    ["HOAT_DONG", "ACTIVE"].includes(String(status || "").trim().toUpperCase());
+
+const isSellable = (variant) =>
+    isActiveStatus(variant?.trangThai) && Number(variant?.soLuongTon || 0) > 0;
 
 const isProductInactive = (product) => {
-    const status = String(product?.trangThai || "").trim().toUpperCase();
-
-    return [
-        "NGUNG_HOAT_DONG",
-        "NGUNG_KINH_DOANH",
-        "NGUNG_BAN",
-        "INACTIVE",
-        "DISABLED"
-    ].includes(status);
+    const status = product?.trangThai ?? product?.trangThaiHoatDong;
+    return !isActiveStatus(status) || product?.hoatDong === false || product?.isActive === false;
 };
+
+// Đồng bộ đúng bộ lọc của Admin POS: chỉ sản phẩm đang kinh doanh và còn
+// ít nhất một biến thể đang hoạt động, có tồn kho.
+function getSellableProduct(product) {
+    if (isProductInactive(product)) return null;
+    const details = Array.isArray(product?.chiTiet)
+        ? product.chiTiet
+        : Array.isArray(product?.chiTiets) ? product.chiTiets : [];
+    const sellableVariants = details.filter(isSellable);
+    if (!sellableVariants.length) return null;
+    const prices = sellableVariants
+        .map((variant) => Number(variant.giaBan ?? variant.gia ?? variant.donGia ?? 0))
+        .filter((price) => Number.isFinite(price) && price > 0);
+    return {
+        ...product,
+        chiTiets: sellableVariants,
+        tonKhoPOS: sellableVariants.reduce((sum, variant) => sum + Number(variant.soLuongTon || 0), 0),
+        giaBan: prices.length ? Math.min(...prices) : (product.giaBan ?? product.gia ?? null),
+    };
+}
 function createOrder(id) {
     return {id, cart: [], method: "TIEN_MAT", tenKhach: "", soDienThoaiKhach: ""};
 }
@@ -1075,7 +1090,7 @@ const ProductCard = memo(function ProductCard({product, variants, stats, onSelec
         </button>
     );
 });
-export default function EmployeeCounterSale({products = [], onRefresh, actor = null}) {
+export default function EmployeeCounterSale({products = [], variants = [], onRefresh, actor = null}) {
     const saved = useMemo(() => loadSavedOrders(), []);
 
     const [search, setSearch] = useState("");
@@ -1086,7 +1101,6 @@ export default function EmployeeCounterSale({products = [], onRefresh, actor = n
     const [activeId, setActiveId] = useState(saved?.activeId || 1);
     const nextIdRef = useRef(Math.max(1, ...(saved?.orders || [{id: 1}]).map((o) => o.id)) + 1);
 
-    const [variantMap, setVariantMap] = useState({});
     const [loadingCheckout, setLoadingCheckout] = useState(false);
     const [showPayment, setShowPayment] = useState(false);
     const [invoice, setInvoice] = useState(null);
@@ -1144,18 +1158,29 @@ export default function EmployeeCounterSale({products = [], onRefresh, actor = n
         return () => { mounted = false; };
     }, []);
 
-    useEffect(() => {
-        let cancelled = false;
-        if (!products.length) return undefined;
+    // Dùng biến thể đã được EmployeeDashboard tải kèm sản phẩm; không gọi
+    // lại /san-pham-chi-tiet hoặc phát sinh hàng loạt request theo từng sản phẩm.
+    const sellableProducts = useMemo(
+        () => products.map(getSellableProduct).filter(Boolean),
+        [products]
+    );
 
-        fetchAllVariants(products).then((map) => {
-            if (!cancelled) setVariantMap(map);
+    const variantMap = useMemo(() => {
+        const nextMap = {};
+        sellableProducts.forEach((product) => {
+            nextMap[product.id] = Array.isArray(product.chiTiets) ? product.chiTiets : [];
         });
-
-        return () => {
-            cancelled = true;
-        };
-    }, [products]);
+        // Dự phòng dữ liệu bundle thiếu chiTiets nhưng parent vẫn có variants.
+        if (!sellableProducts.length && Array.isArray(variants) && variants.length) {
+            variants.forEach((variant) => {
+                const productId = variant?.sanPham?.id;
+                if (productId == null) return;
+                if (!nextMap[productId]) nextMap[productId] = [];
+                if (isSellable(variant)) nextMap[productId].push(variant);
+            });
+        }
+        return nextMap;
+    }, [sellableProducts, variants]);
 
     const {productStats, variantById, skuIndex, searchText} = useMemo(() => {
         const stats = {};
@@ -1163,7 +1188,7 @@ export default function EmployeeCounterSale({products = [], onRefresh, actor = n
         const skus = new Map();
         const text = {};
 
-        products.forEach((p) => {
+        sellableProducts.forEach((p) => {
             const vs = variantMap[p.id];
             if (!vs) {
                 stats[p.id] = {loaded: false, minPrice: 0, stock: 0};
@@ -1189,11 +1214,11 @@ export default function EmployeeCounterSale({products = [], onRefresh, actor = n
         });
 
         return {productStats: stats, variantById: byId, skuIndex: skus, searchText: text};
-    }, [products, variantMap]);
+    }, [sellableProducts, variantMap]);
 
     const filteredProducts = useMemo(() => {
         const keyword = deferredSearch.trim().toLowerCase();
-        return products.filter((product) => {
+        return sellableProducts.filter((product) => {
             if (!keyword) return true;
             return (
                 String(product.tenSanPham || "").toLowerCase().includes(keyword) ||
@@ -1202,7 +1227,7 @@ export default function EmployeeCounterSale({products = [], onRefresh, actor = n
                 (searchText[product.id] || "").includes(keyword)
             );
         });
-    }, [products, deferredSearch, searchText]);
+    }, [sellableProducts, deferredSearch, searchText]);
 
     const filterKey = deferredSearch;
     const visibleCount = pageState.key === filterKey ? pageState.count : PAGE_SIZE;

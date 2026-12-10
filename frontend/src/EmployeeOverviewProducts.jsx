@@ -189,48 +189,40 @@ export function EmployeeOverview({
         [orders, range]
     );
 
-    // Tổng số sản phẩm đã bán trong khoảng thời gian đang xem
+    // Lấy tổng sản phẩm đã bán bằng một API thống kê tổng hợp thay vì
+    // phát sinh tối đa 60 request chi tiết hóa đơn riêng lẻ.
     useEffect(() => {
         let cancelled = false;
+        setSold(null);
 
-        const targets = current.valid.slice(0, 60);
+        const [from, toExclusive] = rangeBounds(range.days);
+        const to = new Date(toExclusive - 86400000);
+        const toIsoDate = (date) => {
+            const year = date.getFullYear();
+            const month = String(date.getMonth() + 1).padStart(2, "0");
+            const day = String(date.getDate()).padStart(2, "0");
+            return `${year}-${month}-${day}`;
+        };
+        const params = new URLSearchParams({
+            tuNgay: toIsoDate(new Date(from)),
+            denNgay: toIsoDate(to),
+        });
 
-        if (!targets.length) {
-            Promise.resolve().then(() => {
+        readJson(`${API}/admin/dashboard/thong-ke?${params.toString()}`)
+            .then((data) => {
+                if (cancelled) return;
+                const totalSold = Array.isArray(data?.products)
+                    ? data.products.reduce((sum, product) => sum + Number(product?.sold || 0), 0)
+                    : 0;
+                setSold(totalSold);
+            })
+            .catch((error) => {
+                console.error("Không thể tải thống kê sản phẩm đã bán:", error);
                 if (!cancelled) setSold(0);
             });
 
-            return () => {
-                cancelled = true;
-            };
-        }
-
-        Promise.all(
-            targets.map((o) =>
-                readJson(`${API}/hoa-don/${o.id}/chi-tiet`).catch(() => [])
-            )
-        ).then((lists) => {
-            if (cancelled) return;
-
-            setSold(
-                lists.reduce(
-                    (sum, list) =>
-                        sum +
-                        (Array.isArray(list)
-                            ? list.reduce(
-                                (n, row) => n + Number(row.soLuong || 0),
-                                0
-                            )
-                            : 0),
-                    0
-                )
-            );
-        });
-
-        return () => {
-            cancelled = true;
-        };
-    }, [current]);
+        return () => { cancelled = true; };
+    }, [range]);
 
     const pendingOnline = useMemo(
         () =>

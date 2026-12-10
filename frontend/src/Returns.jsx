@@ -215,6 +215,7 @@ export default function Returns({
     const [notice, setNotice] = useState("");
     const [detailRequest, setDetailRequest] = useState(null);
     const [loadingOrders, setLoadingOrders] = useState(false);
+    const [loadingDetail, setLoadingDetail] = useState(false);
 
     const selectedOrderFormRef = useRef(null);
 
@@ -1183,9 +1184,20 @@ export default function Returns({
                                                 <button
                                                     type="button"
                                                     className="returns-btn"
-                                                    onClick={() =>
-                                                        setDetailRequest(r)
-                                                    }
+                                                    onClick={async () => {
+                                                        setDetailRequest(r);
+                                                        setLoadingDetail(true);
+                                                        try {
+                                                            const response = await fetch(`${API}/doi-tra/${r.id}`);
+                                                            if (!response.ok) throw new Error("Không tải được chi tiết yêu cầu.");
+                                                            const detail = await response.json();
+                                                            setDetailRequest(detail);
+                                                        } catch (e) {
+                                                            setError(e.message || "Không tải được chi tiết yêu cầu.");
+                                                        } finally {
+                                                            setLoadingDetail(false);
+                                                        }
+                                                    }}
                                                 >
                                                     Xem chi tiết
                                                 </button>
@@ -1298,6 +1310,11 @@ export default function Returns({
                                         "0 24px 70px rgba(0,0,0,.25)",
                                 }}
                             >
+                                {loadingDetail && (
+                                    <div style={{ padding: "12px 0", color: "#667085", fontSize: 14 }}>
+                                        Đang tải chi tiết yêu cầu...
+                                    </div>
+                                )}
                                 <div
                                     style={{
                                         display: "flex",
