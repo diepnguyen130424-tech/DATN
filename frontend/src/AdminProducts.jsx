@@ -719,6 +719,8 @@ function AdminProducts() {
             // Tải lại dữ liệu sau khi API lưu sản phẩm, biến thể và tồn kho thành công.
             // Chỉ đóng form khi dữ liệu mới đã được nạp xong.
             await loadData();
+            // Báo cho các tab khách hàng đang mở tải lại danh sách sản phẩm mới.
+            try { localStorage.setItem("fshop:products-updated", String(Date.now())); } catch { /* bỏ qua nếu storage bị chặn */ }
 
             setShowModal(false);
             setForm(emptyForm);
@@ -777,6 +779,8 @@ function AdminProducts() {
                 products: nextProducts,
                 stockByProductId: nextStock,
             });
+            // Đồng bộ tab khách hàng sau khi Admin xóa/ẩn sản phẩm.
+            try { localStorage.setItem("fshop:products-updated", String(Date.now())); } catch { /* bỏ qua nếu storage bị chặn */ }
 
         } catch (err) {
             alert(err.message || "Có lỗi xảy ra khi xóa sản phẩm.");

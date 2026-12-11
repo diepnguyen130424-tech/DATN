@@ -271,6 +271,11 @@ public class HoaDonService {
         BigDecimal tongTienHang =
                 BigDecimal.ZERO;
 
+        // Chỉ đơn chuyển khoản qua SePay mới giữ/trừ tồn ngay khi khách đặt.
+        // Đơn COD chỉ kiểm tra tồn ở bước đặt; trừ thực tế khi cửa hàng xác nhận.
+        boolean donSePay = "CHUYEN_KHOAN".equalsIgnoreCase(
+                request.getPhuongThuc() == null ? "" : request.getPhuongThuc().trim()
+        );
 
         for (ChiTietGioHang chiTiet :
                 danhSachGioHang) {
@@ -291,7 +296,7 @@ public class HoaDonService {
 
             SanPhamChiTiet spct =
                     sanPhamChiTietRepository
-                            .findById(spctId)
+                            .findByIdForUpdate(spctId)
                             .orElseThrow(() ->
                                     new RuntimeException(
                                             "Không tìm thấy sản phẩm chi tiết"
@@ -334,11 +339,12 @@ public class HoaDonService {
                 );
             }
 
-            // Kiểm tra và trừ kho đúng một lần cho đơn online.
-            // Không kiểm tra lại sau khi đã trừ vì tồn kho có thể vừa về 0
-            // khi khách mua hết số lượng còn lại.
-            spct.setSoLuongTon(spct.getSoLuongTon() - soLuong);
-            sanPhamChiTietRepository.save(spct);
+            // SePay: giữ/trừ tồn ngay khi tạo đơn để tránh bán vượt tồn trong thời gian chờ thanh toán.
+            // COD: chỉ kiểm tra đủ hàng, chưa trừ tồn cho đến khi Admin/Nhân viên xác nhận đơn.
+            if (donSePay) {
+                spct.setSoLuongTon(spct.getSoLuongTon() - soLuong);
+                sanPhamChiTietRepository.save(spct);
+            }
 
             // -------------------------------------------------
             // LẤY GIÁ
@@ -803,7 +809,7 @@ public class HoaDonService {
 
 
         // -----------------------------------------------------
-        // 15. XÓA GIỎ HÀNG (Kho đã được trừ ở bước 6)
+        // 15. XÓA GIỎ HÀNG (SePay đã trừ ở bước kiểm tra; COD trừ khi xác nhận đơn)
         // -----------------------------------------------------
 
         chiTietGioHangRepository.deleteAll(
@@ -2048,8 +2054,17 @@ public class HoaDonService {
         //    (hiện chỉ còn hủy được ở CHO_XAC_NHAN)
         // -----------------------------------------------------
         if ("DA_HUY".equals(moi)
-                && daTruKhoRoi(trangThaiCu)) {
+                && daTruKhoRoi(hoaDon)) {
             hoanKhoTheoHoaDon(hoaDon);
+        }
+
+        // COD chỉ trừ kho đúng thời điểm đơn được xác nhận lần đầu.
+        // Đơn CHUYEN_KHOAN/SePay đã trừ lúc tạo đơn nên tuyệt đối không trừ lần hai.
+        if ("ONLINE".equalsIgnoreCase(hoaDon.getLoaiHoaDon() == null ? "" : hoaDon.getLoaiHoaDon().trim())
+                && "CHO_XAC_NHAN".equals(cu)
+                && "DA_XAC_NHAN".equals(moi)
+                && !laDonSePay(hoaDon)) {
+            truKhoTheoHoaDon(hoaDon);
         }
 
         hoaDon.setTrangThai(
@@ -2318,19 +2333,29 @@ public class HoaDonService {
     // =========================================================
 
     /**
-     * Kiểm tra trạng thái cũ đã từng trừ kho chưa.
-     * Chỉ những trạng thái từ DA_XAC_NHAN trở đi mới coi là đã trừ.
+     * Đơn CHO_XAC_NHAN chỉ được coi là đã trừ kho nếu là chuyển khoản SePay.
+     * Đơn COD ở trạng thái này chưa trừ kho; từ DA_XAC_NHAN trở đi đã trừ.
      */
-    private boolean daTruKhoRoi(String trangThaiCu) {
-        if (trangThaiCu == null) return false;
-        String s = trangThaiCu.trim().toUpperCase();
-        // Đơn CHO_XAC_NHAN cũng đã bị trừ kho lúc đặt hàng
-        return "CHO_XAC_NHAN".equals(s)
-                || "DA_XAC_NHAN".equals(s)
+    private boolean daTruKhoRoi(HoaDon hoaDon) {
+        if (hoaDon == null || hoaDon.getTrangThai() == null) return false;
+        String s = hoaDon.getTrangThai().trim().toUpperCase();
+        if ("CHO_XAC_NHAN".equals(s)) {
+            return laDonSePay(hoaDon);
+        }
+        return "DA_XAC_NHAN".equals(s)
                 || "DANG_CHUAN_BI".equals(s)
                 || "DANG_GIAO".equals(s)
                 || "DA_GIAO".equals(s)
                 || "DA_THANH_TOAN".equals(s);
+    }
+
+    /** Nhận diện đơn chuyển khoản qua SePay từ bản ghi thanh toán của hóa đơn. */
+    private boolean laDonSePay(HoaDon hoaDon) {
+        if (hoaDon == null || hoaDon.getId() == null) return false;
+        return thanhToanRepository.findByHoaDon_Id(hoaDon.getId()).stream()
+                .anyMatch(tt -> "CHUYEN_KHOAN".equalsIgnoreCase(
+                        tt.getPhuongThuc() == null ? "" : tt.getPhuongThuc().trim()
+                ));
     }
 
     /**
@@ -2363,7 +2388,7 @@ public class HoaDonService {
             // Query lại để lấy số tồn kho MỚI NHẤT
             Long spctId = spct.getId();
             SanPhamChiTiet fresh = sanPhamChiTietRepository
-                    .findById(spctId)
+                    .findByIdForUpdate(spctId)
                     .orElseThrow(() -> new RuntimeException(
                             "Không tìm thấy sản phẩm chi tiết #" + spctId
                     ));

@@ -24,7 +24,7 @@ const API = "http://localhost:8080/api";
 
 // Cache "hiện ngay – tải mới ngầm" (stale-while-revalidate). Dùng localStorage để lần mở web sau
 // (kể cả mở tab mới) vẫn có dữ liệu hiện tức thì; quá hạn thì bỏ để không hiện số liệu quá cũ.
-const APP_CACHE_TTL_MS = 30 * 60 * 1000;
+const APP_CACHE_TTL_MS = 30 * 60 * 1000; // Cache các dữ liệu phụ; danh sách sản phẩm được làm mới khi quay lại tab.
 function readAppCache(key) {
     try {
         const raw = localStorage.getItem(`fshop:${key}`) ?? sessionStorage.getItem(`fshop:${key}`);
@@ -148,7 +148,23 @@ const laMauDuocPhep = (value) => {
 // Ảnh dự phòng khi URL ảnh sản phẩm lỗi / file đã mất (thẻ sản phẩm đã dùng sẵn, giỏ hàng trước đây thì không)
 const ANH_DU_PHONG = "https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=1000&q=90";
 const anhLoi = (e) => { e.currentTarget.onerror = null; e.currentTarget.src = ANH_DU_PHONG; };
-const isVariantHoatDong = (i) => isHoatDong(i?.mauSac?.trangThai) && isHoatDong(i?.kichCo?.trangThai);
+const layAnhMacDinhTheoThuongHieu = (sp) => {
+    const brand = String(sp?.thuongHieu?.tenThuongHieu || sp?.tenThuongHieu || sp?.brand || sp?.tenSanPham || "")
+        .normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    if (brand.includes("puma")) return "/images/products/03_Puma_trang.jpg";
+    if (brand.includes("adidas")) return "/images/products/05_Adidas_trang.jpg";
+    if (brand.includes("converse")) return "/images/products/07_Converse_trang.jpg";
+    if (brand.includes("nike")) return "/images/products/01_Nike_trang.jpg";
+    return ANH_DU_PHONG;
+};
+const anhSanPhamLoi = (e, sp) => {
+    e.currentTarget.onerror = null;
+    e.currentTarget.src = layAnhMacDinhTheoThuongHieu(sp);
+};
+const isVariantHoatDong = (i) =>
+    isHoatDong(i?.trangThai) &&
+    isHoatDong(i?.mauSac?.trangThai) &&
+    isHoatDong(i?.kichCo?.trangThai);
 
 const chuanHoaTen = (v) => String(v || "").trim().toLowerCase();
 
@@ -206,10 +222,9 @@ function layAnhTheoMau(sp, mau) {
     else if (thuongHieu.includes("adidas") || thuongHieu === "post" || tenSanPham.includes("adidas")) brandKey = "adidas";
     else if (thuongHieu.includes("converse") || tenSanPham.includes("converse")) brandKey = "converse";
 
-    // ƯU TIÊN ẢNH ĐÃ UPLOAD/LƯU TRONG DB; ảnh local theo thương hiệu + màu chỉ là dự phòng.
-    const anhRieng = sp?.hinhAnh || sp?.anh || sp?.urlAnh || sp?.hinhAnhSanPham;
-    if (anhRieng && String(anhRieng).trim()) return anhUrl(String(anhRieng).trim());
-
+    // ƯU TIÊN ẢNH LOCAL ĐÚNG THƯƠNG HIỆU + MÀU ĐANG CHỌN.
+    // Ảnh cấp sản phẩm trong DB có thể chỉ là ảnh đại diện (ví dụ màu trắng),
+    // không được dùng đè lên màu đen khi khách đổi lựa chọn màu.
     if (brandKey && (laDen || laTrang)) {
         const mauCanLay = laDen ? "den" : "trang";
         const candidates = danhSachAnh[brandKey][mauCanLay];
@@ -247,16 +262,30 @@ function layAnhTheoMau(sp, mau) {
         })
         : null;
 
+    // Nếu chưa có ảnh local theo thương hiệu/màu, ưu tiên ảnh của đúng biến thể màu.
     const variantImage = variant?.hinhAnh || variant?.anh || variant?.urlAnh || variant?.hinhAnhSanPham;
     if (variantImage) return anhUrl(variantImage);
 
+    // Cuối cùng mới dùng ảnh đại diện sản phẩm trong DB.
     const originalImage = sp?.hinhAnh || sp?.anh || sp?.urlAnh || sp?.hinhAnhSanPham;
-    return originalImage ? anhUrl(originalImage) : ANH_DU_PHONG;
+    const originalText = String(originalImage || "").trim();
+    const isSharedFallback = originalText.includes("photo-1542291026-7eec264c27ff");
+    return originalText && !isSharedFallback ? anhUrl(originalText) : layAnhMacDinhTheoThuongHieu(sp);
 }
 
 function layAnhSanPham(sp) {
-    const v = sp?.chiTiets?.find(isVariantHoatDong);
-    return layAnhTheoMau(sp, v?.mauSac?.tenMau || "");
+    const variants = Array.isArray(sp?.chiTiets) ? sp.chiTiets : [];
+    // Không phụ thuộc trạng thái biến thể khi chỉ chọn ảnh đại diện.
+    const v = variants.find(isVariantHoatDong)
+        || variants.find((item) => item?.mauSac?.tenMau)
+        || variants[0];
+    const color = v?.mauSac?.tenMau || "";
+    if (color) return layAnhTheoMau(sp, color);
+
+    const storedImage = sp?.hinhAnh || sp?.anh || sp?.urlAnh || sp?.hinhAnhSanPham;
+    const isSharedFallback = String(storedImage || "").includes("photo-1542291026-7eec264c27ff");
+    if (!storedImage || isSharedFallback) return layAnhMacDinhTheoThuongHieu(sp);
+    return anhUrl(String(storedImage).trim());
 }
 
 const dichVu = [
@@ -479,8 +508,8 @@ function AppInner() {
         return { ketQua, hoaDonId };
     });
     const [hoaDonCanTra, setHoaDonCanTra] = useState(null);
-    const [sanPhams, setSanPhams] = useState(() => readAppCache("products") || []);
-    const [loading, setLoading] = useState(() => !readAppCache("products"));
+    const [sanPhams, setSanPhams] = useState(() => readAppCache("products-v2") || []);
+    const [loading, setLoading] = useState(() => !readAppCache("products-v2"));
     const [search, setSearch] = useState("");
     const [selectedProduct, setSelectedProduct] = useState(null);
     const [gioHang, setGioHang] = useState([]);
@@ -669,7 +698,7 @@ function AppInner() {
     };
 
     const taiSanPham = async () => {
-        const cached = readAppCache("products");
+        const cached = readAppCache("products-v2");
         if (cached) {
             setSanPhams(cached);
             setLoading(false);
@@ -685,10 +714,18 @@ function AppInner() {
                     if (Array.isArray(dsNhanh)) {
                         const listNhanh = dsNhanh.map((product) => {
                             const chiTiets = Array.isArray(product.chiTiets) ? product.chiTiets : [];
-                            return { ...product, chiTiets, giaBan: chiTiets.length ? chiTiets[0].giaBan : (product.giaBan ?? null) };
+                            const variantsForSale = chiTiets.filter(isVariantHoatDong);
+                            const prices = variantsForSale
+                                .map((variant) => Number(variant.giaBan))
+                                .filter((price) => Number.isFinite(price) && price > 0);
+                            return {
+                                ...product,
+                                chiTiets,
+                                giaBan: prices.length ? Math.min(...prices) : (product.giaBan ?? null),
+                            };
                         });
                         setSanPhams(listNhanh);
-                        writeAppCache("products", listNhanh);
+                        writeAppCache("products-v2", listNhanh);
                         return;
                     }
                 }
@@ -711,14 +748,18 @@ function AppInner() {
             });
             const list = (Array.isArray(products) ? products : []).map((product) => {
                 const chiTiets = variantsByProduct.get(String(product.id)) || [];
+                const variantsForSale = chiTiets.filter(isVariantHoatDong);
+                const prices = variantsForSale
+                    .map((variant) => Number(variant.giaBan))
+                    .filter((price) => Number.isFinite(price) && price > 0);
                 return {
                     ...product,
                     chiTiets,
-                    giaBan: chiTiets.length ? chiTiets[0].giaBan : (product.giaBan ?? null),
+                    giaBan: prices.length ? Math.min(...prices) : (product.giaBan ?? null),
                 };
             });
             setSanPhams(list);
-            writeAppCache("products", list);
+            writeAppCache("products-v2", list);
         } catch (error) {
             console.error("Lỗi tải sản phẩm:", error);
             // Không xóa dữ liệu đã cache nếu server tạm thời không phản hồi.
@@ -732,9 +773,33 @@ function AppInner() {
         taiSanPham();
         taiDanhMucThuongHieu();
         taiKhuyenMaiActive();
-        // Chỉ tải ban đầu; không gắn focus listener và không tải lại theo từng lần đổi trang.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
+
+    // Đồng bộ sản phẩm khi quay lại tab khách hàng hoặc khi Admin lưu ở tab khác.
+    // Giới hạn 5 giây để tránh gọi API liên tục khi trình duyệt phát nhiều sự kiện focus.
+    useEffect(() => {
+        let lastRefreshAt = 0;
+        const refreshProducts = () => {
+            if (document.visibilityState !== "visible" || page === "admin" || page === "employee") return;
+            const now = Date.now();
+            if (now - lastRefreshAt < 5000) return;
+            lastRefreshAt = now;
+            taiSanPham();
+        };
+        const handleStorage = (event) => {
+            if (event.key === "fshop:products-updated") refreshProducts();
+        };
+        window.addEventListener("focus", refreshProducts);
+        document.addEventListener("visibilitychange", refreshProducts);
+        window.addEventListener("storage", handleStorage);
+        return () => {
+            window.removeEventListener("focus", refreshProducts);
+            document.removeEventListener("visibilitychange", refreshProducts);
+            window.removeEventListener("storage", handleStorage);
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [page]);
 
 
     useEffect(() => {
@@ -1264,9 +1329,32 @@ function AppInner() {
     const docThongBao = () => capNhatThongBao((list) => list.map((n) => ({ ...n, daDoc: true })));
     const xoaThongBao = () => capNhatThongBao(() => []);
 
-    const xemSanPham = (sp) => {
-        // Biến thể đã được preload cùng danh sách sản phẩm; mở chi tiết ngay lập tức.
-        setSelectedProduct({ ...sp, chiTiets: Array.isArray(sp?.chiTiets) ? sp.chiTiets : [] });
+    const xemSanPham = async (sp) => {
+        // Luôn đọc lại sản phẩm + biến thể từ backend khi mở chi tiết.
+        // Danh sách ngoài chỉ dùng để hiển thị nhanh; không dùng làm nguồn dữ liệu chi tiết cuối cùng.
+        const productId = sp?.id;
+        let productMoi = { ...sp, chiTiets: Array.isArray(sp?.chiTiets) ? sp.chiTiets : [] };
+        if (productId != null) {
+            try {
+                const [productResponse, variantResponse] = await Promise.all([
+                    fetch(`${API}/san-pham/${productId}`, { cache: "no-store" }),
+                    fetch(`${API}/san-pham/${productId}/chi-tiet`, { cache: "no-store" }),
+                ]);
+                const [productFresh, variantsFresh] = await Promise.all([
+                    productResponse.ok ? productResponse.json() : Promise.resolve(null),
+                    variantResponse.ok ? variantResponse.json() : Promise.resolve(null),
+                ]);
+                if (productFresh && typeof productFresh === "object") {
+                    productMoi = { ...productMoi, ...productFresh };
+                }
+                if (Array.isArray(variantsFresh)) {
+                    productMoi.chiTiets = variantsFresh;
+                }
+            } catch (error) {
+                console.warn("Không tải được dữ liệu chi tiết mới nhất, tạm dùng dữ liệu danh sách:", error);
+            }
+        }
+        setSelectedProduct(productMoi);
         setPage("detail");
         window.scrollTo({ top: 0, behavior: "smooth" });
     };
@@ -1515,6 +1603,7 @@ function AppInner() {
 
             {page === "detail" && selectedProduct && (
                 <ProductDetail
+                    key={selectedProduct.id}
                     sanPham={selectedProduct}
                     themVaoGio={themVaoGio}
                     setSelectedVariantIds={setSelectedVariantIds}
@@ -2064,7 +2153,7 @@ function ProductCard({ sanPham, index, xemSanPham, selectedColor = "", selectedS
         <article className={`product-card ${isNgungHoatDong ? "sold-out" : ""}`} style={{ opacity: isNgungHoatDong ? 0.6 : 1 }}>
             <div className="product-image" onClick={() => xemSanPham(sanPham)}>
                 <img src={anh} alt={sanPham.tenSanPham} loading="lazy"
-                     onError={(e) => { e.currentTarget.onerror = null; e.currentTarget.src = "https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=1000&q=90"; }} />
+                     onError={(e) => anhSanPhamLoi(e, sanPham)} />
 
                 {index === 0 && <span className="best-seller-badge">🔥 Bán chạy</span>}
 
@@ -2514,7 +2603,7 @@ function ProductDetail({ sanPham, themVaoGio, setPage, khuyenMaiActive = null, s
                     <div className="detail-layout">
                         <div className="detail-gallery">
                             <div className="detail-main-image">
-                                <img src={anh} alt={sanPham.tenSanPham} onError={anhLoi} />
+                                <img src={anh} alt={sanPham.tenSanPham} onError={(e) => anhSanPhamLoi(e, sanPham)} />
                                 {isSoldOut && <div className="sold-out-overlay" style={{ fontSize: '20px', padding: '12px 24px' }}>{isNgungHoatDong ? "NGỪNG KINH DOANH" : "HẾT HÀNG"}</div>}
                             </div>
                             <div className="detail-thumbnails" style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "nowrap" }}>
@@ -2523,7 +2612,7 @@ function ProductDetail({ sanPham, themVaoGio, setPage, khuyenMaiActive = null, s
                                             className={selectedColor === color ? "thumbnail active" : "thumbnail"}
                                             title={`Xem màu ${color}`}
                                             onClick={() => chonMau(color)}>
-                                        <img src={layAnhTheoMau(sanPham, color)} alt={`${sanPham.tenSanPham} màu ${color}`} onError={anhLoi} />
+                                        <img src={layAnhTheoMau(sanPham, color)} alt={`${sanPham.tenSanPham} màu ${color}`} onError={(e) => anhSanPhamLoi(e, sanPham)} />
                                     </button>
                                 ))}
                             </div>
