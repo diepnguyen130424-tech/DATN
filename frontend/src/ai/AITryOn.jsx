@@ -3,6 +3,21 @@ import "./AITryOn.css";
 
 const API_BASE = (import.meta.env.VITE_API_URL || "http://localhost:8080/api").replace(/\/$/, "");
 
+/** Lấy phần đường dẫn (/images/..., /uploads/...) từ URL ảnh; URL ngoài (unsplash...) thì bỏ qua. */
+function layDuongDanAnh(src) {
+    if (!src) return "";
+    const value = String(src).trim();
+    if (value.startsWith("/images/") || value.startsWith("/uploads/")) return value;
+    try {
+        const u = new URL(value, window.location.origin);
+        if (["localhost", "127.0.0.1"].includes(u.hostname) &&
+            (u.pathname.startsWith("/images/") || u.pathname.startsWith("/uploads/"))) {
+            return u.pathname;
+        }
+    } catch { /* bỏ qua */ }
+    return "";
+}
+
 /**
  * Modal thử giày bằng AI.
  * Props:
@@ -59,6 +74,9 @@ export default function AITryOn({ productId, productName, productImage, onClose 
             const body = new FormData();
             body.append("file", file);
             body.append("productId", String(productId));
+            // Gửi kèm đường dẫn ảnh đang hiển thị để backend có ảnh dự phòng nếu ảnh trong DB trống/lỗi.
+            const hint = layDuongDanAnh(productImage);
+            if (hint) body.append("imageUrl", hint);
 
             const res = await fetch(`${API_BASE}/ai/try-on`, {
                 method: "POST",
@@ -66,7 +84,9 @@ export default function AITryOn({ productId, productName, productImage, onClose 
             });
             const data = await res.json().catch(() => ({}));
             if (!res.ok) {
-                throw new Error(data?.message || "Tạo ảnh thất bại.");
+                throw new Error(
+                    (data?.message || "Tạo ảnh thất bại.") + (data?.detail ? ` [${data.detail}]` : "")
+                );
             }
             if (!data.imageBase64) {
                 throw new Error("Server không trả về ảnh.");

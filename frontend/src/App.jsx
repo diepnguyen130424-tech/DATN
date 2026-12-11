@@ -206,6 +206,10 @@ function layAnhTheoMau(sp, mau) {
     else if (thuongHieu.includes("adidas") || thuongHieu === "post" || tenSanPham.includes("adidas")) brandKey = "adidas";
     else if (thuongHieu.includes("converse") || tenSanPham.includes("converse")) brandKey = "converse";
 
+    // ƯU TIÊN ẢNH ĐÃ UPLOAD/LƯU TRONG DB; ảnh local theo thương hiệu + màu chỉ là dự phòng.
+    const anhRieng = sp?.hinhAnh || sp?.anh || sp?.urlAnh || sp?.hinhAnhSanPham;
+    if (anhRieng && String(anhRieng).trim()) return anhUrl(String(anhRieng).trim());
+
     if (brandKey && (laDen || laTrang)) {
         const mauCanLay = laDen ? "den" : "trang";
         const candidates = danhSachAnh[brandKey][mauCanLay];

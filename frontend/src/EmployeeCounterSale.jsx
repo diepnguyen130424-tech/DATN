@@ -998,20 +998,20 @@ function getPosProductImage(product, variants = []) {
         converse: {trang: "/images/products/07_Converse_trang.jpg", den: "/images/products/08_Converse_den.jpg"},
     };
 
-    if (brandKey && isBlack) return localImages[brandKey].den;
-    if (brandKey && isWhite) return localImages[brandKey].trang;
-
     const image =
-        activeVariant?.hinhAnh ||
-        activeVariant?.anh ||
-        activeVariant?.urlAnh ||
-        activeVariant?.hinhAnhSanPham ||
         product?.hinhAnh ||
         product?.anh ||
         product?.urlAnh ||
-        product?.hinhAnhSanPham;
+        product?.hinhAnhSanPham ||
+        activeVariant?.hinhAnh ||
+        activeVariant?.anh ||
+        activeVariant?.urlAnh ||
+        activeVariant?.hinhAnhSanPham;
 
-    if (image) return normalizePosImageUrl(image);
+    // Ưu tiên ảnh đã upload trong DB; ảnh local theo thương hiệu + màu chỉ là dự phòng.
+    if (image && String(image).trim()) return normalizePosImageUrl(image);
+    if (brandKey && isBlack) return localImages[brandKey].den;
+    if (brandKey && isWhite) return localImages[brandKey].trang;
     if (brandKey) return localImages[brandKey].trang;
     return POS_FALLBACK_IMG;
 }

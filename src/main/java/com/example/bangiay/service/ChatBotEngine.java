@@ -256,7 +256,10 @@ public final class ChatBotEngine {
         }
 
         // 4. Hỏi nối tiếp (ngữ cảnh)
-        if (khop.isEmpty() && !ls.isEmpty() && laHoiNoiTiep(s, tokens, rang)) {
+        // Không gộp ngữ cảnh cũ khi khách hỏi xếp hạng toàn shop (đắt/rẻ/mới nhất)
+        // để tránh "dính" size/màu từ tin trước → trả lời lệch.
+        if (khop.isEmpty() && !ls.isEmpty() && !rang.datNhat && !rang.reNhat && !rang.moiNhat
+                && laHoiNoiTiep(s, tokens, rang)) {
             String ngCanh = timNguCanhSanPham(ls, sps);
             if (ngCanh != null) {
                 String gop = ngCanh + " " + s;
@@ -374,9 +377,15 @@ public final class ChatBotEngine {
                 .thenComparing(sp -> sp.giaMin == null ? BigDecimal.valueOf(Long.MAX_VALUE) : sp.giaMin);
 
         if (rang.reNhat) {
-            loc.sort(Comparator.comparing(sp -> sp.giaMin == null ? BigDecimal.valueOf(Long.MAX_VALUE) : sp.giaMin));
+            // Rẻ nhất: ưu tiên giá min thấp, còn hàng trước
+            loc.sort(Comparator
+                    .comparing((SanPhamIdx sp) -> sp.tonTong > 0 ? 0 : 1)
+                    .thenComparing(sp -> sp.giaMin == null ? BigDecimal.valueOf(Long.MAX_VALUE) : sp.giaMin));
         } else if (rang.datNhat) {
-            loc.sort(Comparator.comparing((SanPhamIdx sp) -> sp.giaMax == null ? BigDecimal.ZERO : sp.giaMax).reversed());
+            // Đắt nhất: ưu tiên giá max cao, còn hàng trước — không phụ thuộc size/lịch sử
+            loc.sort(Comparator
+                    .comparing((SanPhamIdx sp) -> sp.tonTong > 0 ? 0 : 1)
+                    .thenComparing((SanPhamIdx sp) -> sp.giaMax == null ? BigDecimal.ZERO : sp.giaMax).reversed());
         } else if (rang.moiNhat) {
             loc.sort(Comparator.comparing((SanPhamIdx sp) -> sp.ngayTao == null ? LocalDateTime.MIN : sp.ngayTao).reversed());
         } else {
@@ -397,15 +406,16 @@ public final class ChatBotEngine {
 
         StringBuilder sb = new StringBuilder();
         String moTa = rang.moTa();
-        if (khongNeuTen && goiY && !rang.coRang()) {
+        // Ưu tiên tiêu đề xếp hạng giá — tránh hiện nhầm "size XX" khi khách hỏi đắt/rẻ nhất
+        if (rang.datNhat) {
+            sb.append("Những mẫu đắt / cao cấp nhất tại FShop hiện tại ✨\n");
+        } else if (rang.reNhat) {
+            sb.append("Những mẫu giá tốt / rẻ nhất tại FShop hiện tại 💸\n");
+        } else if (khongNeuTen && goiY && !rang.coRang()) {
             sb.append("Mình gợi ý vài mẫu đang còn hàng tại FShop 👟\n");
-        } else if (rang.reNhat && moTa.isEmpty()) {
-            sb.append("Những mẫu giá tốt nhất tại FShop 💸\n");
-        } else if (rang.datNhat && moTa.isEmpty()) {
-            sb.append("Những mẫu cao cấp nhất tại FShop ✨\n");
-        } else if (rang.moiNhat && moTa.isEmpty()) {
+        } else if (rang.moiNhat && (moTa == null || moTa.isEmpty())) {
             sb.append("Những mẫu mới nhất tại FShop 🆕\n");
-        } else if (!moTa.isEmpty()) {
+        } else if (moTa != null && !moTa.isEmpty()) {
             sb.append("Mình tìm được ").append(Math.min(loc.size(), 4)).append(" mẫu ").append(moTa).append(" 👟\n");
         } else {
             sb.append("Mình tìm được các sản phẩm phù hợp 👟\n");
@@ -1007,8 +1017,15 @@ public final class ChatBotEngine {
             }
         }
 
-        r.reNhat = coCum(s, "re nhat", "gia re", "tiet kiem", "re re", "gia mem", "binh dan");
-        r.datNhat = coCum(s, "dat nhat", "cao cap", "hang sang", "flagship", "mac nhat", "dat tien nhat");
+        // Xếp hạng giá: nhận diện rộng hơn (đắt nhất / rẻ nhất / giá cao nhất…)
+        r.reNhat = coCum(s,
+                "re nhat", "gia re nhat", "re nhat", "gia thap nhat", "thap nhat",
+                "gia re", "tiet kiem", "re re", "gia mem", "binh dan",
+                "re nhat shop", "loai nao re", "giay re nhat");
+        r.datNhat = coCum(s,
+                "dat nhat", "gia dat nhat", "gia cao nhat", "cao nhat", "mac nhat",
+                "dat tien nhat", "cao cap nhat", "hang sang", "flagship", "cao cap",
+                "dat nhat shop", "loai nao dat", "giay dat nhat", "dat cua shop");
         r.moiNhat = coCum(s, "moi nhat", "moi ve", "hang moi", "new arrival", "vua ve");
         return r;
     }

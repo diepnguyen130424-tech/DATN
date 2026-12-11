@@ -763,3 +763,73 @@
     from { opacity: 0; transform: translateY(-5px); }
     to { opacity: 1; transform: translateY(0); }
 }
+/* Khu vực upload ảnh sản phẩm */
+.product-image-upload {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.product-image-file {
+    display: none;
+}
+
+/* Nút tải ảnh */
+.product-image-upload-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 10px 15px;
+    border: 1px solid #202124;
+    border-radius: 8px;
+    background: #202124;
+    color: #fff !important;
+    font-size: 13px !important;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background .2s ease;
+}
+
+.product-image-upload-button:hover {
+    background: #3a3b3d;
+}
+
+.product-image-upload-button.is-loading {
+    opacity: .65;
+    cursor: wait;
+}
+
+.product-image-upload-hint {
+    color: #777;
+    font-size: 12px;
+}
+
+/* Ảnh xem trước */
+.product-image-preview {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 10px 0 4px;
+}
+
+.product-image-preview img {
+    width: 92px;
+    height: 92px;
+    object-fit: contain;
+    border: 1px solid #e1e3e6;
+    border-radius: 8px;
+    background: #fff;
+    padding: 5px;
+}
+
+/* Nút xóa ảnh */
+.product-image-remove {
+    border: 1px solid #e0b4b4;
+    border-radius: 6px;
+    background: #fff;
+    color: #b42318;
+    padding: 7px 10px;
+    cursor: pointer;
+    font-size: 12px;
+}

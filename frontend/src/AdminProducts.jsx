@@ -43,7 +43,7 @@ function normalizeImageText(value) {
  * Quy tắc:
  * - Nhận diện thương hiệu từ quan hệ thuongHieu hoặc tên sản phẩm.
  * - Nhận diện màu từ biến thể đang hoạt động.
- * - Nếu chưa nhận diện được màu/brand thì ưu tiên ảnh lưu trong DB.
+ * - Ảnh đã lưu trong DB (hinhAnh) luôn được ưu tiên; ảnh local chỉ là dự phòng.
  * - Cuối cùng mới dùng ảnh dự phòng local.
  */
 function layAnhSanPhamAdmin(product) {
@@ -72,6 +72,22 @@ function layAnhSanPhamAdmin(product) {
         variants.find((item) => item?.mauSac?.tenMau) ||
         variants[0] ||
         null;
+
+    // ƯU TIÊN ẢNH ĐÃ UPLOAD/LƯU TRONG DB. Chỉ khi sản phẩm chưa có ảnh mới dùng ảnh local theo thương hiệu + màu.
+    const variantImage =
+        activeVariant?.hinhAnh ||
+        activeVariant?.anh ||
+        activeVariant?.urlAnh ||
+        activeVariant?.hinhAnhSanPham;
+
+    const productImage =
+        product?.hinhAnh ||
+        product?.anh ||
+        product?.urlAnh ||
+        product?.hinhAnhSanPham;
+
+    if (productImage && String(productImage).trim()) return anhUrl(productImage);
+    if (variantImage && String(variantImage).trim()) return anhUrl(variantImage);
 
     const colorName = normalizeImageText(
         activeVariant?.mauSac?.tenMau ||
@@ -125,22 +141,6 @@ function layAnhSanPhamAdmin(product) {
     if (brandKey && isWhite && localImages[brandKey]?.trang) {
         return localImages[brandKey].trang;
     }
-
-    // Nếu chưa xác định được màu, dùng ảnh cụ thể đã lưu ở biến thể hoặc sản phẩm.
-    const variantImage =
-        activeVariant?.hinhAnh ||
-        activeVariant?.anh ||
-        activeVariant?.urlAnh ||
-        activeVariant?.hinhAnhSanPham;
-
-    const productImage =
-        product?.hinhAnh ||
-        product?.anh ||
-        product?.urlAnh ||
-        product?.hinhAnhSanPham;
-
-    if (variantImage) return anhUrl(variantImage);
-    if (productImage) return anhUrl(productImage);
 
     // Có thương hiệu nhưng chưa xác định màu: ưu tiên ảnh trắng tương ứng.
     if (brandKey && localImages[brandKey]?.trang) {
@@ -199,6 +199,7 @@ function AdminProducts() {
     const [editingId, setEditingId] = useState(null);
     const [form, setForm] = useState(emptyForm);
     const [saving, setSaving] = useState(false);
+    const [imageUploading, setImageUploading] = useState(false);
     const [deletingIds, setDeletingIds] = useState([]);
 
     const [currentPage, setCurrentPage] = useState(1);
@@ -492,8 +493,66 @@ function AdminProducts() {
         setSelectedProduct(null);
     };
 
+    const handleProductImageChange = async (e) => {
+        const file = e.target.files?.[0];
+        e.target.value = "";
+
+        if (!file) return;
+
+        // Kiểm tra định dạng ảnh
+        if (!file.type.startsWith("image/")) {
+            alert("Vui lòng chọn một tệp hình ảnh!");
+            return;
+        }
+
+        // Giới hạn dung lượng 5MB
+        if (file.size > 5 * 1024 * 1024) {
+            alert("Ảnh tối đa 5MB!");
+            return;
+        }
+
+        const formData = new FormData();
+        formData.append("file", file);
+        formData.append("folder", "san-pham");
+
+        try {
+            setImageUploading(true);
+
+            const response = await fetch(`${API}/upload`, {
+                method: "POST",
+                body: formData,
+            });
+
+            const result = await response.json().catch(() => ({}));
+
+            if (!response.ok || !result.url) {
+                throw new Error(
+                    result.message || "Tải ảnh lên thất bại!"
+                );
+            }
+
+            // Lưu đường dẫn ảnh vào form sản phẩm
+            setForm((prev) => ({
+                ...prev,
+                hinhAnh: result.url,
+            }));
+
+            alert("Tải ảnh lên thành công!");
+
+        } catch (err) {
+            alert(err.message || "Không thể tải ảnh lên!");
+        } finally {
+            setImageUploading(false);
+        }
+    };
+
     const handleSubmit = async (e) => {
         e.preventDefault();
+
+        if (imageUploading) {
+            alert("Vui lòng đợi ảnh tải lên hoàn tất!");
+            return;
+        }
 
         const partiallyFilled = variantDrafts.some((row) =>
             (row.kichCoId || row.mauSacId || row.giaBan !== "") &&
@@ -1322,11 +1381,67 @@ function AdminProducts() {
                                 </div>
 
                                 <div className="form-group full">
-                                    <label>
-                                        Link hình ảnh
+                                    <label>Ảnh sản phẩm</label>
+
+                                    {/* Nút upload ảnh */}
+                                    <div className="product-image-upload">
+
+                                        <input
+                                            type="file"
+                                            accept="image/png,image/jpeg,image/webp,image/gif"
+                                            id="product-image-file"
+                                            className="product-image-file"
+                                            onChange={handleProductImageChange}
+                                        />
+
+                                        <label
+                                            htmlFor="product-image-file"
+                                            className={`product-image-upload-button ${
+                                                imageUploading ? "is-loading" : ""
+                                            }`}
+                                        >
+                                            {imageUploading
+                                                ? "Đang tải ảnh..."
+                                                : "↑ Tải ảnh từ máy tính"}
+                                        </label>
+
+                                        <span className="product-image-upload-hint">
+            PNG, JPG, WEBP, GIF · Tối đa 5MB
+        </span>
+                                    </div>
+
+                                    {/* Xem trước ảnh */}
+                                    {form.hinhAnh && (
+                                        <div className="product-image-preview">
+
+                                            <img
+                                                src={anhUrl(form.hinhAnh)}
+                                                alt="Ảnh sản phẩm"
+                                            />
+
+                                            <button
+                                                type="button"
+                                                className="product-image-remove"
+                                                onClick={() =>
+                                                    setForm((prev) => ({
+                                                        ...prev,
+                                                        hinhAnh: "",
+                                                    }))
+                                                }
+                                            >
+                                                Xóa ảnh
+                                            </button>
+
+                                        </div>
+                                    )}
+
+                                    {/* Vẫn hỗ trợ nhập link ảnh */}
+                                    <label htmlFor="product-image-url">
+                                        Hoặc nhập link hình ảnh
                                     </label>
 
                                     <input
+                                        id="product-image-url"
                                         name="hinhAnh"
                                         value={form.hinhAnh}
                                         onChange={handleChange}

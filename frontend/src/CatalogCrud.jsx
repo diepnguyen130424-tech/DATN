@@ -9,7 +9,12 @@ const API_ORIGIN = "http://localhost:8080";
 /** Ảnh lưu dạng "/uploads/..." (upload) hoặc URL đầy đủ (dán link) */
 export function anhUrl(path) {
     if (!path) return "";
-    return /^(https?:|data:)/i.test(path) ? path : `${API_ORIGIN}${path}`;
+    const value = String(path).trim();
+    if (/^(https?:|data:|blob:)/i.test(value)) return value;
+    // Ảnh nằm trong frontend/public (vd /images/products/...) được phục vụ bởi chính frontend.
+    if (value.startsWith("/images/")) return value;
+    // Ảnh do backend upload (vd /uploads/san-pham/abc.jpg).
+    return `${API_ORIGIN}${value.startsWith("/") ? "" : "/"}${value}`;
 }
 const ANH_TRONG = "data:image/svg+xml;utf8," + encodeURIComponent(
     '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" rx="8" fill="#f1f1f4"/><text x="32" y="37" font-size="11" text-anchor="middle" fill="#9a9aa3" font-family="sans-serif">No image</text></svg>'

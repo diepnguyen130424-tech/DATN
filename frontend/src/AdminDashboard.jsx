@@ -52,16 +52,18 @@ function getPOSProductImage(product) {
         { key: "adidas", white: "05_Adidas_trang.jpg", black: "06_Adidas_den.jpg" },
         { key: "converse", white: "07_Converse_trang.jpg", black: "08_Converse_den.jpg" },
     ];
-    const match = fileByBrand.find(item => brand.includes(item.key));
-    if (match) return `/images/products/${isBlack ? match.black : match.white}`;
-
+    // Ưu tiên ảnh đã upload/lưu trong DB; ảnh local theo thương hiệu + màu chỉ là dự phòng.
     const raw = product?.hinhAnh || product?.anhDaiDien || product?.urlAnh ||
         product?.hinhAnhSanPham || variant?.hinhAnh || variant?.urlAnh || variant?.anh;
-    if (!raw) return POS_IMAGE_FALLBACK;
-    const value = String(raw).trim();
-    if (/^(https?:|data:|blob:)/i.test(value)) return value;
-    if (value.startsWith("/images/")) return value;
-    return `http://localhost:8080${value.startsWith("/") ? "" : "/"}${value}`;
+    if (raw && String(raw).trim()) {
+        const value = String(raw).trim();
+        if (/^(https?:|data:|blob:)/i.test(value)) return value;
+        if (value.startsWith("/images/")) return value;
+        return `http://localhost:8080${value.startsWith("/") ? "" : "/"}${value}`;
+    }
+    const match = fileByBrand.find(item => brand.includes(item.key));
+    if (match) return `/images/products/${isBlack ? match.black : match.white}`;
+    return POS_IMAGE_FALLBACK;
 }
 const POS_PRODUCTS_CACHE_KEY = "fshop:pos:products:v2";
 const isPOSActiveStatus = (status) =>
