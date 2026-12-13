@@ -4089,11 +4089,27 @@ export function BanHangTaiQuayContent({ taiKhoan = null, nhanVienId = null } = {
         soDienThoaiKhach,
         phuongThucThanhToan,
     });
+
     const createNewBill = () => {
-        if (cart.length || tenKhach.trim() || soDienThoaiKhach.trim()) {
-            const snapshot = currentBillSnapshot();
-            setParkedBills(old => [...old.filter(b => b.id !== snapshot.id), snapshot]);
+        // Tối đa 5 hóa đơn treo
+        const currentHasData =
+            cart.length > 0 ||
+            tenKhach.trim() ||
+            soDienThoaiKhach.trim();
+
+        const billsToPark = currentHasData
+            ? [...parkedBills.filter(b => b.id !== activeBillId), currentBillSnapshot()]
+            : parkedBills;
+
+        if (billsToPark.length > 5) {
+            setError("Chỉ được tạo tối đa 5 hóa đơn treo!");
+            return;
         }
+
+        if (currentHasData) {
+            setParkedBills(billsToPark);
+        }
+
         const next = billCounter + 1;
         setBillCounter(next);
         setActiveBillId(`HD-${next}`);
@@ -4104,6 +4120,7 @@ export function BanHangTaiQuayContent({ taiKhoan = null, nhanVienId = null } = {
         setCashGiven("");
         setError("");
     };
+
     const switchBill = (bill) => {
         if (!bill || bill.id === activeBillId) return;
         const current = currentBillSnapshot();
