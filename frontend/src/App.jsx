@@ -3409,6 +3409,8 @@ function Checkout({ gioHang, gioHangId, setPage, setGioHang, setSelectedVariantI
         const addr = diaChi.trim();
         if (!addr) { setShipInfo(null); setShipLoading(false); return; }
         let cancelled = false;
+        // Đổi địa chỉ → bỏ phí của địa chỉ cũ ngay, tránh hiện phí cũ/mặc định trong lúc tính lại
+        setShipInfo(null);
         setShipLoading(true);
         const t = setTimeout(async () => {
             try {
@@ -3569,7 +3571,8 @@ function Checkout({ gioHang, gioHangId, setPage, setGioHang, setSelectedVariantI
     const [showVoucherList, setShowVoucherList] = useState(false);
     const MAX_VOUCHER = 1;
     const diaChiDangChon = addresses.find((a) => String(a.id) === String(selectedAddressId));
-    const phiShipDiaChi = Number(shipInfo?.phiShip ?? diaChiDangChon?.phiShip ?? phiShipMoi ?? PHI_SHIP_MAC_DINH);
+    const phiShipDiaChi = Number(shipInfo?.phiShip ?? phiShipMoi ?? diaChiDangChon?.phiShip ?? PHI_SHIP_MAC_DINH);
+    const shipUocTinh = shipInfo && shipInfo.thanhCong === false;
     const phiVanChuyen = phiShipDiaChi; // luôn hiện đúng phí ship; voucher freeship sẽ hiện ở dòng "Giảm giá" bên dưới
     /* Voucher đã bị ngưng / hết hạn thì không tính giảm giá nữa.
        Mọi voucher freeship (loại FREESHIP, hoặc mã FREE... giảm tiền) đều chỉ được trừ TỐI ĐA bằng phí ship,
@@ -4674,7 +4677,7 @@ ${invoiceHtml.outerHTML}
                                     <span style={{ flex: 1, minWidth: 0 }}>
                                         <span style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", fontWeight: 700, marginBottom: 6 }}><span>{hoTen || "Chưa có người nhận"}</span><span style={{ color: "#777", fontWeight: 400 }}>{soDienThoai}</span>{diaChiDangChon?.macDinh && <span style={{ color: "#e65336", border: "1px solid #e65336", borderRadius: 3, padding: "1px 5px", fontSize: 11 }}>Mặc định</span>}</span>
                                         <span style={{ display: "block", color: diaChi ? "#555" : "#999", fontSize: 13, lineHeight: 1.5, overflowWrap: "anywhere" }}>{diaChi || "Chọn hoặc thêm địa chỉ giao hàng"}</span>
-                                        <span style={{ display: "block", color: "#e65336", fontSize: 12, marginTop: 5 }}>{shipLoading ? "Đang tính phí vận chuyển..." : `Phí vận chuyển: ${formatGia(phiVanChuyen)}${coVoucherTruShip && tienGiam > 0 ? " (đã trừ bằng voucher)" : ""}`}</span>
+                                        <span style={{ display: "block", color: "#e65336", fontSize: 12, marginTop: 5 }}>{shipLoading ? "Đang tính phí vận chuyển..." : `Phí vận chuyển: ${formatGia(phiVanChuyen)}${coVoucherTruShip && tienGiam > 0 ? " (đã trừ bằng voucher)" : ""}${shipUocTinh ? " — chưa tính được theo khoảng cách, tạm tính mặc định" : ""}`}</span>
                                     </span>
                                     <span style={{ color: "#888", fontSize: 24 }}>›</span>
                                 </button>

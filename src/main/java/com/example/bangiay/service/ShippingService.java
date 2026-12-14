@@ -69,6 +69,9 @@ public class ShippingService {
         if (diaChi == null || diaChi.isBlank()) {
             return macDinh("Chưa nhập địa chỉ nhận hàng.");
         }
+        if (!ghn.isReady()) {
+            System.err.println("ℹ️ Ship: GHN chưa sẵn sàng (thiếu GHN_TOKEN/ghn.shop-id hoặc ghn.enabled=false) → tính theo km");
+        }
         if (ghn.isReady()) {
             // Địa chỉ FE ghép theo dạng: "số nhà..., Phường/Xã, Tỉnh/Thành phố"
             String[] p = diaChi.split(",");
@@ -92,6 +95,7 @@ public class ShippingService {
             double[] toaDo = new double[2];
             String tenTimThay = geocode(diaChi.trim(), toaDo);
             if (tenTimThay == null) {
+                System.err.println("⚠️ Ship: không định vị được địa chỉ '" + diaChi + "' → dùng phí mặc định");
                 return macDinh("Không định vị được địa chỉ, tạm tính phí mặc định.");
             }
             double km;
@@ -149,7 +153,14 @@ public class ShippingService {
             if (skip > 0) Thread.sleep(1100); // Nominatim: tối đa 1 request/giây
             String url = "https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=vn&q="
                     + URLEncoder.encode(q, StandardCharsets.UTF_8);
-            List<Map<String, Object>> res = http.get().uri(url).retrieve().body(LIST_OF_MAP);
+            List<Map<String, Object>> res;
+            try {
+                res = http.get().uri(url).retrieve().body(LIST_OF_MAP);
+            } catch (Exception e) {
+                // Một lần gọi lỗi (timeout/429...) không được làm hỏng cả quá trình: thử tiếp chuỗi địa chỉ ngắn hơn
+                System.err.println("⚠️ Nominatim lỗi với '" + q + "': " + e.getMessage());
+                continue;
+            }
             if (res != null && !res.isEmpty()) {
                 Map<String, Object> r = res.get(0);
                 out[0] = Double.parseDouble(String.valueOf(r.get("lat")));
