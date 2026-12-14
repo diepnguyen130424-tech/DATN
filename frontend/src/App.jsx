@@ -3901,31 +3901,76 @@ function Checkout({ gioHang, gioHangId, setPage, setGioHang, setSelectedVariantI
 
         try {
             setDangDatHang(true);
+            // Đồng bộ các dòng được chọn mà không xóa rồi tạo lại từng dòng.
+            // Cách cũ gọi DELETE/POST tuần tự cho từng sản phẩm, làm tăng nhiều
+            // vòng gọi API trước khi tạo hóa đơn. Nay giữ ID dòng giỏ hàng,
+            // chỉ PUT khi số lượng thay đổi và POST song song nếu thiếu dòng.
             const cdR = await fetch(`${API}/gio-hang/${gioHangId}/chi-tiet`);
             if (!cdR.ok) { const t = await cdR.text(); throw new Error(t || "Lỗi giỏ"); }
             const cartDetails = await cdR.json();
-            for (const d of Array.isArray(cartDetails) ? cartDetails : []) {
-                const dVId = d?.sanPhamChiTiet?.id;
-                if (!variantIdsDat.includes(dVId)) continue;
-                const r = await fetch(`${API}/gio-hang/chi-tiet/${d.id}`, { method: "DELETE" });
-                if (!r.ok) throw new Error(`Không xóa được SP cũ (ID ${d.id})`);
-            }
-            const chiTietGioHangIdsDat = [];
-            for (const it of itemsForBill) {
-                if (!it.chiTiet?.id) throw new Error(`SP "${it.sanPham?.tenSanPham || "?"}" chưa có biến thể`);
-                const r = await fetch(`${API}/gio-hang/chi-tiet`, {
-                    method: "POST", headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ gioHang: { id: gioHangId }, sanPhamChiTiet: { id: it.chiTiet.id }, soLuong: it.soLuong }),
-                });
-                const t = await r.text();
-                let d = null;
-                try { d = t ? JSON.parse(t) : null; } catch { d = null; }
-                if (!r.ok) throw new Error(d?.message || d?.error || t || `Lỗi thêm SP`);
-                const chiTietId = Number(d?.id ?? d?.chiTietGioHangId ?? d?.chiTietGioHang?.id);
-                if (Number.isFinite(chiTietId) && chiTietId > 0) chiTietGioHangIdsDat.push(chiTietId);
-            }
+            const cartRows = Array.isArray(cartDetails) ? cartDetails : [];
+
+            const dongBoPromises = itemsForBill.map(async (it) => {
+                if (!it.chiTiet?.id) {
+                    throw new Error(`SP "${it.sanPham?.tenSanPham || "?"}" chưa có biến thể`);
+                }
+
+                const variantId = Number(it.chiTiet.id);
+                const existing = cartRows.find(
+                    (row) => Number(row?.sanPhamChiTiet?.id) === variantId
+                );
+
+                let savedRow;
+                if (existing?.id) {
+                    if (Number(existing.soLuong) !== Number(it.soLuong)) {
+                        const updateRes = await fetch(`${API}/gio-hang/chi-tiet/${existing.id}`, {
+                            method: "PUT",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                                gioHang: { id: gioHangId },
+                                sanPhamChiTiet: { id: variantId },
+                                soLuong: Number(it.soLuong),
+                            }),
+                        });
+                        const updateText = await updateRes.text();
+                        let updateData = null;
+                        try { updateData = updateText ? JSON.parse(updateText) : null; } catch { /* bỏ qua */ }
+                        if (!updateRes.ok) {
+                            throw new Error(updateData?.message || updateData?.error || updateText || "Không cập nhật được số lượng giỏ hàng");
+                        }
+                        savedRow = updateData || existing;
+                    } else {
+                        savedRow = existing;
+                    }
+                } else {
+                    const createRes = await fetch(`${API}/gio-hang/chi-tiet`, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            gioHang: { id: gioHangId },
+                            sanPhamChiTiet: { id: variantId },
+                            soLuong: Number(it.soLuong),
+                        }),
+                    });
+                    const createText = await createRes.text();
+                    let createData = null;
+                    try { createData = createText ? JSON.parse(createText) : null; } catch { /* bỏ qua */ }
+                    if (!createRes.ok) {
+                        throw new Error(createData?.message || createData?.error || createText || "Không thêm được sản phẩm vào giỏ hàng");
+                    }
+                    savedRow = createData;
+                }
+
+                const rowId = Number(savedRow?.id ?? savedRow?.chiTietGioHangId ?? savedRow?.chiTietGioHang?.id);
+                if (!Number.isFinite(rowId) || rowId <= 0) {
+                    throw new Error("Không lấy được ID chi tiết giỏ hàng để tạo hóa đơn.");
+                }
+                return rowId;
+            });
+
+            const chiTietGioHangIdsDat = await Promise.all(dongBoPromises);
             if (chiTietGioHangIdsDat.length === 0) {
-                throw new Error("Không lấy được ID chi tiết giỏ hàng sau khi lưu. Kiểm tra API POST /gio-hang/chi-tiet có trả về đối tượng chứa id không.");
+                throw new Error("Không tìm thấy sản phẩm được chọn để tạo hóa đơn.");
             }
 
             if (saveAddress) {

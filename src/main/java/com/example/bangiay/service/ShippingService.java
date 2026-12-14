@@ -69,6 +69,10 @@ public class ShippingService {
         if (diaChi == null || diaChi.isBlank()) {
             return macDinh("Chưa nhập địa chỉ nhận hàng.");
         }
+        String key = diaChi.trim().toLowerCase().replaceAll("\\s+", " ") + "|" + Math.max(1, soLuong);
+        ShipQuote cached = cache.get(key);
+        if (cached != null) return cached;
+
         if (!ghn.isReady()) {
             System.err.println("ℹ️ Ship: GHN chưa sẵn sàng (thiếu GHN_TOKEN/ghn.shop-id hoặc ghn.enabled=false) → tính theo km");
         }
@@ -81,22 +85,23 @@ public class ShippingService {
                 String xa = coTinhXa ? xaIn.trim() : p[p.length - 2].trim();
                 var q = ghn.baoPhi(tinh, xa, diaChi.trim(), soLuong);
                 if (q.isPresent()) {
-                    return new ShipQuote(true, null, q.get().phi(), "GHN", q.get().diaChiChuan(),
+                    ShipQuote quoteGhn = new ShipQuote(true, null, q.get().phi(), "GHN", q.get().diaChiChuan(),
                             "Phí theo bảng giá Giao Hàng Nhanh");
+                    cache.put(key, quoteGhn);
+                    return quoteGhn;
                 }
             }
         }
-        String key = diaChi.trim().toLowerCase().replaceAll("\\s+", " ");
-        ShipQuote cached = cache.get(key);
-        if (cached != null) return cached;
-
         ShipQuote quote;
         try {
             double[] toaDo = new double[2];
             String tenTimThay = geocode(diaChi.trim(), toaDo);
             if (tenTimThay == null) {
                 System.err.println("⚠️ Ship: không định vị được địa chỉ '" + diaChi + "' → dùng phí mặc định");
-                return macDinh("Không định vị được địa chỉ, tạm tính phí mặc định.");
+                ShipQuote fallback = macDinh("Không định vị được địa chỉ, tạm tính phí mặc định.");
+                // Cache cả kết quả dự phòng để lần đặt hàng không lặp lại geocode chậm.
+                cache.put(key, fallback);
+                return fallback;
             }
             double km;
             String nguon = "OSRM";
@@ -111,7 +116,9 @@ public class ShippingService {
             quote = new ShipQuote(true, km, phiTheoKm(km), nguon, tenTimThay, null);
         } catch (Exception e) {
             System.err.println("⚠️ Tính phí ship lỗi: " + e.getMessage());
-            return macDinh("Không tính được khoảng cách, tạm tính phí mặc định.");
+            ShipQuote fallback = macDinh("Không tính được khoảng cách, tạm tính phí mặc định.");
+            cache.put(key, fallback);
+            return fallback;
         }
         cache.put(key, quote); // chỉ cache kết quả thành công
         return quote;
