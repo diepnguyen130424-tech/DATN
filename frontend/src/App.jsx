@@ -6053,7 +6053,56 @@ function SizeGuideModal({ onClose }) {
     );
 }
 
+// Cắt viền trống có sẵn trong file ảnh sản phẩm để giày vừa khít ô hiển thị.
+const ANH_CAN_CAT = ".product-image img, .detail-main-image img, .thumbnail img, .order-item-image img, .cart-product img, img.cartx-thumb, img.checkout-summary-product-image, img.anh-san-pham";
+const anhDaCat = new Map();
+
+function catVienAnh(img) {
+    const src = img.getAttribute("src");
+    if (!src || src.startsWith("data:") || !img.matches(ANH_CAN_CAT) || !img.naturalWidth) return;
+    if (anhDaCat.has(src)) { img.src = anhDaCat.get(src); return; }
+    try {
+        const tiLe = Math.min(1, 1200 / Math.max(img.naturalWidth, img.naturalHeight));
+        const w = Math.round(img.naturalWidth * tiLe), h = Math.round(img.naturalHeight * tiLe);
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, w, h);
+        const d = ctx.getImageData(0, 0, w, h).data;
+        // Điểm khác màu góc trên trái (kể cả độ trong suốt) được coi là nội dung ảnh
+        let x1 = w, y1 = h, x2 = -1, y2 = -1;
+        for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) {
+                const i = (y * w + x) * 4;
+                if ([0, 1, 2, 3].some(k => Math.abs(d[i + k] - d[k]) > 8)) {
+                    x1 = Math.min(x1, x); x2 = Math.max(x2, x);
+                    y1 = Math.min(y1, y); y2 = Math.max(y2, y);
+                }
+            }
+        }
+        const cw = x2 - x1 + 1, ch = y2 - y1 + 1;
+        if (x2 < 0 || (cw === w && ch === h)) return;
+        const moi = document.createElement("canvas");
+        moi.width = cw;
+        moi.height = ch;
+        moi.getContext("2d").drawImage(canvas, x1, y1, cw, ch, 0, 0, cw, ch);
+        const url = moi.toDataURL("image/webp", 0.92);
+        anhDaCat.set(src, url);
+        img.src = url;
+    } catch {
+        // Ảnh khác domain không cho đọc điểm ảnh: giữ nguyên
+    }
+}
+
 function App() {
+    useEffect(() => {
+        const khiTaiAnh = (e) => { if (e.target instanceof HTMLImageElement) catVienAnh(e.target); };
+        document.addEventListener("load", khiTaiAnh, true);
+        Array.from(document.images).filter(i => i.complete).forEach(catVienAnh);
+        return () => document.removeEventListener("load", khiTaiAnh, true);
+    }, []);
+
     return (
         <Suspense fallback={<div className="page-loading" style={{ padding: 40, textAlign: "center" }}>Đang tải…</div>}>
             <AppInner />

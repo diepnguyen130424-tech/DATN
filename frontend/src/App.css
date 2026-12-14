@@ -12944,3 +12944,28 @@ body { background: #fff; color: #171717; }
     flex-basis: 68px !important;
   }
 }
+
+/* =========================================================
+   ẢNH VỪA Ô HIỂN THỊ (phải nằm cuối file)
+   :is(..., #_) tăng độ ưu tiên để thắng các rule cũ.
+   ========================================================= */
+:is(.product-image, .detail-main-image, .thumbnail, .order-item-image, #_) img,
+:is(.cart-product, #_) img,
+:is(.cartx-thumb, .checkout-summary-product-image, #_) {
+  object-fit: contain !important;
+  object-position: center !important;
+  padding: 0 !important;
+  transform: none !important;
+}
+
+:is(.product-image, .detail-main-image, .thumbnail, .order-item-image, #_) img {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+/* Ô ảnh chi tiết theo tỉ lệ ngang 4:3 để không dư khoảng trên dưới */
+:is(.detail-main-image, #_) {
+  height: auto !important;
+  min-height: 0 !important;
+  aspect-ratio: 4 / 3;
+}

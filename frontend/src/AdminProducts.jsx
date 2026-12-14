@@ -172,6 +172,22 @@ const emptyForm = {
     trangThai: "HOAT_DONG",
 };
 
+// Danh sách gợi ý cho ô Chất liệu và Kiểu dáng. Muốn thêm lựa chọn thì bổ sung vào đây.
+const CHAT_LIEU_MAC_DINH = ["Mesh", "Da thật", "Da tổng hợp", "Da lộn"];
+const KIEU_DANG_MAC_DINH = ["Sneaker", "Chạy bộ", "Bóng rổ", "Cổ thấp", "Cổ cao"];
+
+// Gộp danh sách mặc định với các giá trị đã có trong sản phẩm, bỏ trùng (không phân biệt hoa/thường).
+function gopLuaChon(macDinh, daCo, dangChon) {
+    const map = new Map();
+    [...macDinh, ...daCo].forEach((item) => {
+        const value = String(item || "").trim();
+        if (value && !map.has(value.toLowerCase())) map.set(value.toLowerCase(), value);
+    });
+    // Giữ nguyên giá trị đang chọn để khi sửa sản phẩm không bị mất dữ liệu cũ.
+    if (dangChon) map.set(String(dangChon).trim().toLowerCase(), dangChon);
+    return [...map.values()];
+}
+
 function AdminProducts() {
     const cachedData = readProductsCache();
     const [products, setProducts] = useState(cachedData?.products || []);
@@ -1330,12 +1346,16 @@ function AdminProducts() {
                                         Chất liệu
                                     </label>
 
-                                    <input
+                                    <select
                                         name="chatLieu"
-                                        value={form.chatLieu}
+                                        value={form.chatLieu || ""}
                                         onChange={handleChange}
-                                        placeholder="VD: Mesh"
-                                    />
+                                    >
+                                        <option value="">Chọn chất liệu</option>
+                                        {gopLuaChon(CHAT_LIEU_MAC_DINH, products.map((product) => product.chatLieu), form.chatLieu).map((item) => (
+                                            <option key={item} value={item}>{item}</option>
+                                        ))}
+                                    </select>
                                 </div>
 
                                 <div className="form-group">
@@ -1343,12 +1363,16 @@ function AdminProducts() {
                                         Kiểu dáng
                                     </label>
 
-                                    <input
+                                    <select
                                         name="kieuDang"
-                                        value={form.kieuDang}
+                                        value={form.kieuDang || ""}
                                         onChange={handleChange}
-                                        placeholder="VD: Sneaker"
-                                    />
+                                    >
+                                        <option value="">Chọn kiểu dáng</option>
+                                        {gopLuaChon(KIEU_DANG_MAC_DINH, products.map((product) => product.kieuDang), form.kieuDang).map((item) => (
+                                            <option key={item} value={item}>{item}</option>
+                                        ))}
+                                    </select>
                                 </div>
 
                                 <div className="form-group">
@@ -1955,4 +1979,3 @@ function AdminProducts() {
 }
 
 export default AdminProducts;
-
