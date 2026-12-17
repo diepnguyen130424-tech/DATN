@@ -616,3 +616,41 @@
         align-items: flex-start;
     }
 }
+
+/* Trình tạo phiếu nhập theo mẫu giày và toàn bộ biến thể */
+.kho-import-builder { margin-top: 18px; }
+.kho-import-builder .detail-heading { margin-top: 0; }
+.kho-import-builder .detail-heading p { margin: 5px 0 0; color: #7a8490; font-size: 11px; font-weight: 400; }
+.kho-product-picker { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(220px, 1.2fr) auto; gap: 9px; margin: 12px 0 16px; }
+.kho-product-picker input, .kho-product-picker select { min-width: 0; height: 40px; border: 1px solid #dfe3e8; border-radius: 8px; padding: 0 11px; background: #fff; font: inherit; font-size: 12px; }
+.kho-product-picker input:focus, .kho-product-picker select:focus { outline: none; border-color: #e53935; }
+.kho-product-picker button { white-space: nowrap; }
+.kho-import-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 28px 15px; border: 1px dashed #d8dde3; border-radius: 10px; color: #687381; text-align: center; font-size: 12px; }
+.kho-import-empty strong { color: #303943; font-size: 13px; }
+.kho-import-product { margin-top: 13px; overflow: hidden; border: 1px solid #e4e7eb; border-radius: 11px; background: #fff; }
+.kho-import-product-head { display: flex; align-items: center; gap: 11px; padding: 11px 13px; background: #f8f9fb; border-bottom: 1px solid #e9edf1; }
+.kho-import-product-head img, .kho-import-product-placeholder { width: 46px; height: 46px; flex: 0 0 46px; border-radius: 8px; object-fit: cover; background: #eceff2; }
+.kho-import-product-placeholder { display: grid; place-items: center; color: #69727e; font-weight: 800; }
+.kho-import-product-name { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 4px; }
+.kho-import-product-name strong { color: #202832; font-size: 13px; }
+.kho-import-product-name span { color: #77818d; font-size: 11px; }
+.kho-import-remove-product { border: 1px solid #f0d4d4; border-radius: 7px; padding: 7px 9px; background: #fff; color: #bd3333; font-size: 11px; font-weight: 700; cursor: pointer; }
+.kho-import-table-wrap { overflow-x: auto; }
+.kho-import-table { width: 100%; min-width: 680px; border-collapse: collapse; font-size: 11px; }
+.kho-import-table th { padding: 10px 9px; background: #fbfbfc; color: #707b87; text-align: left; font-weight: 700; white-space: nowrap; }
+.kho-import-table td { padding: 8px 9px; border-top: 1px solid #f0f1f3; color: #404a55; white-space: nowrap; }
+.kho-import-table tr.is-selected { background: #fffafa; }
+.kho-import-table tr.is-selected td:first-child { border-left: 3px solid #e53935; }
+.kho-import-table td input { width: 112px; height: 33px; border: 1px solid #dfe3e8; border-radius: 7px; padding: 0 8px; font: inherit; font-size: 11px; }
+.kho-import-table td input:focus { outline: none; border-color: #e53935; }
+.kho-import-color { display: inline-block; border-radius: 20px; padding: 4px 8px; background: #f0f2f4; color: #48515c; }
+.kho-import-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 14px; padding: 13px; border: 1px solid #eceff2; border-radius: 10px; background: #f8f9fb; }
+.kho-import-summary div { display: flex; flex-direction: column; gap: 5px; }
+.kho-import-summary span { color: #737e89; font-size: 10px; }
+.kho-import-summary strong { color: #202832; font-size: 15px; }
+@media (max-width: 760px) {
+    .kho-product-picker { grid-template-columns: 1fr; }
+    .kho-import-summary { grid-template-columns: 1fr; }
+    .kho-import-product-head { flex-wrap: wrap; }
+    .kho-import-remove-product { margin-left: auto; }
+}

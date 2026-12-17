@@ -4,6 +4,15 @@ import { CompactPager } from "./HoaDonShared.jsx";
 
 const API = "http://localhost:8080/api";
 const PAGE_SIZE = 10;
+const API_ORIGIN = "http://localhost:8080";
+
+function anhUrl(path) {
+    if (!path) return "";
+    const value = String(path).trim();
+    if (/^(https?:|data:|blob:)/i.test(value)) return value;
+    if (value.startsWith("/images/")) return value;
+    return `${API_ORIGIN}${value.startsWith("/") ? "" : "/"}${value}`;
+}
 
 const emptyPhieu = {
     loaiPhieu: "NHAP",
@@ -68,6 +77,9 @@ export default function AdminKho() {
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState("");
     const [phieuForm, setPhieuForm] = useState(emptyPhieu);
+    const [productSearch, setProductSearch] = useState("");
+    const [selectedProductId, setSelectedProductId] = useState("");
+    const [selectedImportProducts, setSelectedImportProducts] = useState([]);
     const [nccForm, setNccForm] = useState(emptyNcc);
 
     const loadData = async (targetTab = tab, force = false) => {
@@ -138,6 +150,63 @@ export default function AdminKho() {
         });
     }, [phieuKho, phieuKeyword, phieuType]);
 
+    const importProducts = useMemo(() => {
+        const map = new Map();
+        spcts.forEach((variant) => {
+            const product = variant?.sanPham;
+            if (!product?.id) return;
+            const id = String(product.id);
+            if (!map.has(id)) map.set(id, { ...product, id, variants: [] });
+            map.get(id).variants.push(variant);
+        });
+        const key = productSearch.trim().toLowerCase();
+        return [...map.values()]
+            .filter((product) => !key || [product.tenSanPham, product.maSanPham, product.thuongHieu?.tenThuongHieu]
+                .some((value) => String(value || "").toLowerCase().includes(key)))
+            .sort((a, b) => String(a.tenSanPham || "").localeCompare(String(b.tenSanPham || ""), "vi"));
+    }, [spcts, productSearch]);
+
+    const importSummary = useMemo(() => {
+        const rows = phieuForm.chiTiet.filter((item) => Number(item.soLuong) > 0);
+        return {
+            variants: rows.length,
+            quantity: rows.reduce((sum, item) => sum + (Number(item.soLuong) || 0), 0),
+            total: rows.reduce((sum, item) => sum + (Number(item.soLuong) || 0) * (Number(item.donGia) || 0), 0),
+        };
+    }, [phieuForm.chiTiet]);
+
+    const addSelectedProduct = () => {
+        if (!selectedProductId) {
+            alert("Vui lòng chọn mẫu giày trước");
+            return;
+        }
+        const product = importProducts.find((item) => String(item.id) === String(selectedProductId))
+            || [...new Map(spcts.filter((v) => v?.sanPham?.id).map((v) => [String(v.sanPham.id), v.sanPham])).values()]
+                .find((item) => String(item.id) === String(selectedProductId));
+        if (!product) return;
+        const variants = spcts.filter((variant) => String(variant?.sanPham?.id) === String(selectedProductId));
+        const existing = new Set(phieuForm.chiTiet.map((item) => String(item.sanPhamChiTietId)));
+        const missing = variants.filter((variant) => !existing.has(String(variant.id)));
+        if (!missing.length) {
+            alert("Tất cả biến thể của mẫu giày này đã có trong phiếu");
+            return;
+        }
+        setPhieuForm((old) => ({
+            ...old,
+            chiTiet: [...old.chiTiet, ...missing.map((variant) => ({
+                sanPhamChiTietId: String(variant.id), soLuong: 0, donGia: ""
+            }))],
+        }));
+        setSelectedImportProducts((old) => old.includes(String(selectedProductId)) ? old : [...old, String(selectedProductId)]);
+        setSelectedProductId("");
+    };
+
+    const removeImportProduct = (productId) => {
+        const ids = new Set(spcts.filter((variant) => String(variant?.sanPham?.id) === String(productId)).map((variant) => String(variant.id)));
+        setPhieuForm((old) => ({ ...old, chiTiet: old.chiTiet.filter((item) => !ids.has(String(item.sanPhamChiTietId))) }));
+        setSelectedImportProducts((old) => old.filter((id) => id !== String(productId)));
+    };
+
     const overviewRows = overview.canNhapThem || [];
     const overviewTotalPages = Math.max(1, Math.ceil(overviewRows.length / PAGE_SIZE));
     const safeOverviewPage = Math.min(overviewPage, overviewTotalPages);
@@ -183,7 +252,16 @@ export default function AdminKho() {
             const cached = JSON.parse(sessionStorage.getItem("fshop:kho:khos") || "null");
             khoMacDinh = khoMacDinh || cached?.data?.[0]?.id || "";
         } catch { /* optional */ }
-        setPhieuForm((old) => ({ ...old, ...emptyPhieu, loaiPhieu: type, khoId: khoMacDinh || old.khoId || "" }));
+        setPhieuForm((old) => ({
+            ...old,
+            ...emptyPhieu,
+            loaiPhieu: type,
+            khoId: khoMacDinh || old.khoId || "",
+            chiTiet: type === "NHAP" ? [] : [{ sanPhamChiTietId: "", soLuong: 0, donGia: "" }],
+        }));
+        setProductSearch("");
+        setSelectedProductId("");
+        setSelectedImportProducts([]);
         setShowPhieuModal(true);
         // Hiển thị form ngay, dữ liệu kho/SKU cập nhật nền nếu chưa có cache.
         void loadData("phieu", false);
@@ -227,17 +305,28 @@ export default function AdminKho() {
             return;
         }
 
-        if (phieuForm.chiTiet.some((x) => !x.sanPhamChiTietId || !Number.isInteger(Number(x.soLuong)) || Number(x.soLuong) === 0)) {
-            alert("Vui lòng chọn sản phẩm và nhập số lượng nguyên khác 0");
+        const detailsToSave = phieuForm.loaiPhieu === "NHAP"
+            ? phieuForm.chiTiet.filter((item) => Number(item.soLuong) > 0)
+            : phieuForm.chiTiet;
+        if (!detailsToSave.length) {
+            alert("Vui lòng nhập số lượng cho ít nhất một biến thể");
             return;
         }
-        const skuIds = phieuForm.chiTiet.map((x) => String(x.sanPhamChiTietId));
+        if (detailsToSave.some((x) => !x.sanPhamChiTietId || !Number.isInteger(Number(x.soLuong)) || Number(x.soLuong) === 0)) {
+            alert("Số lượng phải là số nguyên khác 0");
+            return;
+        }
+        const skuIds = detailsToSave.map((x) => String(x.sanPhamChiTietId));
         if (new Set(skuIds).size !== skuIds.length) {
-            alert("Một SKU chỉ được xuất hiện một lần trong mỗi phiếu. Vui lòng gộp số lượng vào cùng một dòng.");
+            alert("Một SKU chỉ được xuất hiện một lần trong mỗi phiếu.");
             return;
         }
-        if (phieuForm.loaiPhieu !== "DIEU_CHINH" && phieuForm.chiTiet.some((x) => Number(x.soLuong) < 1)) {
-            alert("Phiếu nhập/xuất phải có số lượng lớn hơn 0");
+        if (phieuForm.loaiPhieu !== "DIEU_CHINH" && detailsToSave.some((x) => Number(x.soLuong) < 1)) {
+            alert("Phiếu nhập phải có số lượng lớn hơn 0");
+            return;
+        }
+        if (detailsToSave.some((x) => x.donGia !== "" && x.donGia != null && Number(x.donGia) < 0)) {
+            alert("Giá nhập không được âm");
             return;
         }
 
@@ -257,7 +346,7 @@ export default function AdminKho() {
                     nhanVienId: null,
                     lyDo: phieuForm.lyDo,
                     ghiChu: phieuForm.ghiChu,
-                    chiTiet: phieuForm.chiTiet.map((x) => ({
+                    chiTiet: detailsToSave.map((x) => ({
                         sanPhamChiTietId: Number(x.sanPhamChiTietId),
                         soLuong: Number(x.soLuong),
                         donGia: x.donGia ? Number(x.donGia) : null,
@@ -322,8 +411,8 @@ export default function AdminKho() {
             <div className="kho-heading">
                 <div>
                     <div className="kho-eyebrow">FSHOP ADMIN</div>
-                    <h1>Xuất – nhập hàng</h1>
-                    <p>Quản lý nhập hàng từ nhà cung cấp, xuất hàng, tồn theo size/màu và lịch sử giao dịch kho.</p>
+                    <h1>Quản lý kho</h1>
+                    <p>Quản lý nhập hàng từ nhà cung cấp, tồn theo size/màu và lịch sử giao dịch kho.</p>
                 </div>
 
                 <div className="kho-heading-actions">
@@ -369,7 +458,7 @@ export default function AdminKho() {
                     Tồn hiện tại
                 </button>
                 <button className={tab === "phieu" ? "active" : ""} onClick={() => setTab("phieu")}>
-                    Phiếu xuất – nhập
+                    Phiếu kho
                 </button>
                 <button className={tab === "lich-su" ? "active" : ""} onClick={() => setTab("lich-su")}>
                     Lịch sử biến động
@@ -434,10 +523,6 @@ export default function AdminKho() {
                         <button onClick={() => openPhieu("NHAP")} className="quick-action">
                             <span>↓</span>
                             <div><strong>Nhập hàng</strong><small>Nhập hàng từ nhà cung cấp</small></div>
-                        </button>
-                        <button onClick={() => openPhieu("XUAT")} className="quick-action">
-                            <span>↑</span>
-                            <div><strong>Xuất hàng</strong><small>Xuất bán, hàng lỗi hoặc mục đích khác</small></div>
                         </button>
                         <button onClick={() => openPhieu("DIEU_CHINH")} className="quick-action">
                             <span>±</span>
@@ -520,7 +605,6 @@ export default function AdminKho() {
                         </div>
                         <div className="kho-heading-actions">
                             <button className="kho-btn kho-btn-light" onClick={() => openPhieu("DIEU_CHINH")}>Kiểm kê / điều chỉnh</button>
-                            <button className="kho-btn kho-btn-light" onClick={() => openPhieu("XUAT")}>+ Xuất hàng</button>
                             <button className="kho-btn kho-btn-primary" onClick={() => openPhieu("NHAP")}>+ Nhập hàng</button>
                         </div>
                     </div>
@@ -530,7 +614,6 @@ export default function AdminKho() {
                         <select value={phieuType} onChange={(e) => { setPhieuType(e.target.value); setPhieuPage(1); }}>
                             <option value="">Tất cả loại phiếu</option>
                             <option value="NHAP">Phiếu nhập</option>
-                            <option value="XUAT">Phiếu xuất</option>
                             <option value="DIEU_CHINH">Điều chỉnh</option>
                         </select>
                         <button onClick={() => { setPhieuKeyword(""); setPhieuType(""); setPhieuPage(1); }}>Đặt lại</button>
@@ -675,9 +758,7 @@ export default function AdminKho() {
                         <div className="kho-modal-header">
                             <div>
                                 <h2>
-                                    {phieuForm.loaiPhieu === "NHAP" ? "Tạo phiếu nhập hàng" :
-                                        phieuForm.loaiPhieu === "XUAT" ? "Tạo phiếu xuất hàng" :
-                                            "Kiểm kê / điều chỉnh tồn"}
+                                    {phieuForm.loaiPhieu === "NHAP" ? "Tạo phiếu nhập hàng" : "Kiểm kê / điều chỉnh tồn"}
                                 </h2>
                                 <p>Thay đổi tồn kho sẽ được ghi vào lịch sử.</p>
                             </div>
@@ -690,8 +771,14 @@ export default function AdminKho() {
                                     Loại phiếu
                                     <select value={phieuForm.loaiPhieu} onChange={(e) => setPhieuForm({ ...phieuForm, loaiPhieu: e.target.value })}>
                                         <option value="NHAP">Nhập hàng</option>
-                                        <option value="XUAT">Xuất hàng</option>
                                         <option value="DIEU_CHINH">Điều chỉnh</option>
+                                    </select>
+                                </label>
+                                <label>
+                                    Kho nhập
+                                    <select value={phieuForm.khoId} onChange={(e) => setPhieuForm({ ...phieuForm, khoId: e.target.value })} required>
+                                        <option value="">-- Chọn kho --</option>
+                                        {khos.map((kho) => <option key={kho.id} value={kho.id}>{kho.maKho ? `${kho.maKho} - ` : ""}{kho.tenKho || kho.ten || `Kho ${kho.id}`}</option>)}
                                     </select>
                                 </label>
                                 {phieuForm.loaiPhieu === "NHAP" && (
@@ -713,50 +800,100 @@ export default function AdminKho() {
                                 </label>
                             </div>
 
-                            <div className="detail-heading">
-                                <strong>Chi tiết sản phẩm</strong>
-                                <button type="button" onClick={addDetail}>+ Thêm dòng</button>
-                            </div>
-
-                            <div className="detail-list">
-                                {phieuForm.chiTiet.map((item, index) => (
-                                    <div className="detail-row" key={index}>
-                                        <select
-                                            value={item.sanPhamChiTietId}
-                                            onChange={(e) => changeDetail(index, "sanPhamChiTietId", e.target.value)}
-                                            required
-                                        >
-                                            <option value="">Chọn SKU</option>
-                                            {spcts.map((spct) => (
-                                                <option key={spct.id} value={spct.id}>
-                                                    {spct.maSku} - {spct.sanPham?.tenSanPham || "Sản phẩm"} - Size {spct.kichCo?.tenKichCo || "-"} - {spct.mauSac?.tenMau || "-"} (tồn: {spct.soLuongTon ?? 0})
+                            {phieuForm.loaiPhieu === "NHAP" ? (
+                                <section className="kho-import-builder">
+                                    <div className="detail-heading">
+                                        <div>
+                                            <strong>Chọn mẫu giày để nhập</strong>
+                                            <p>Chọn một mẫu giày, hệ thống sẽ hiển thị tất cả size và màu đang có.</p>
+                                        </div>
+                                    </div>
+                                    <div className="kho-product-picker">
+                                        <input
+                                            value={productSearch}
+                                            onChange={(e) => setProductSearch(e.target.value)}
+                                            placeholder="Tìm tên giày, mã sản phẩm hoặc thương hiệu..."
+                                        />
+                                        <select value={selectedProductId} onChange={(e) => setSelectedProductId(e.target.value)}>
+                                            <option value="">-- Chọn mẫu giày --</option>
+                                            {importProducts.map((product) => (
+                                                <option key={product.id} value={product.id}>
+                                                    {product.maSanPham ? `${product.maSanPham} - ` : ""}{product.tenSanPham} ({product.variants.length} biến thể)
                                                 </option>
                                             ))}
                                         </select>
-
-                                        <input
-                                            type="number"
-                                            value={item.soLuong}
-                                            onChange={(e) => changeDetail(index, "soLuong", e.target.value)}
-                                            placeholder={phieuForm.loaiPhieu === "DIEU_CHINH" ? "± SL" : "Số lượng"}
-                                            min={phieuForm.loaiPhieu === "DIEU_CHINH" ? undefined : "1"}
-                                            required
-                                        />
-
-                                        {phieuForm.loaiPhieu === "NHAP" && (
-                                            <input
-                                                type="number"
-                                                value={item.donGia}
-                                                onChange={(e) => changeDetail(index, "donGia", e.target.value)}
-                                                placeholder="Giá nhập"
-                                                min="0"
-                                            />
-                                        )}
-
-                                        <button type="button" className="remove-detail" onClick={() => removeDetail(index)}>×</button>
+                                        <button type="button" className="kho-btn kho-btn-primary" onClick={addSelectedProduct} disabled={!selectedProductId}>+ Thêm mẫu giày</button>
                                     </div>
-                                ))}
-                            </div>
+
+                                    {selectedImportProducts.length === 0 ? (
+                                        <div className="kho-import-empty">
+                                            <strong>Chưa có mẫu giày nào được chọn</strong>
+                                            <span>Chọn mẫu giày ở phía trên để tải toàn bộ biến thể size/màu.</span>
+                                        </div>
+                                    ) : selectedImportProducts.map((productId) => {
+                                        const variants = spcts.filter((variant) => String(variant?.sanPham?.id) === String(productId));
+                                        const product = variants[0]?.sanPham;
+                                        if (!product) return null;
+                                        return (
+                                            <div className="kho-import-product" key={productId}>
+                                                <div className="kho-import-product-head">
+                                                    {product.hinhAnh ? <img src={anhUrl(product.hinhAnh)} alt={product.tenSanPham} onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} /> : <div className="kho-import-product-placeholder">FS</div>}
+                                                    <div className="kho-import-product-name">
+                                                        <strong>{product.tenSanPham}</strong>
+                                                        <span>{product.maSanPham || ""} · {variants.length} biến thể</span>
+                                                    </div>
+                                                    <button type="button" className="kho-import-remove-product" onClick={() => removeImportProduct(productId)}>Bỏ mẫu giày</button>
+                                                </div>
+                                                <div className="kho-import-table-wrap">
+                                                    <table className="kho-import-table">
+                                                        <thead><tr><th>SKU</th><th>Size</th><th>Màu</th><th>Tồn hiện tại</th><th>Số lượng nhập</th><th>Giá nhập</th></tr></thead>
+                                                        <tbody>
+                                                        {variants.map((variant) => {
+                                                            const detailIndex = phieuForm.chiTiet.findIndex((item) => String(item.sanPhamChiTietId) === String(variant.id));
+                                                            const detail = detailIndex >= 0 ? phieuForm.chiTiet[detailIndex] : null;
+                                                            return (
+                                                                <tr key={variant.id} className={Number(detail?.soLuong) > 0 ? "is-selected" : ""}>
+                                                                    <td><strong>{variant.maSku}</strong></td>
+                                                                    <td>{variant.kichCo?.tenKichCo || "-"}</td>
+                                                                    <td><span className="kho-import-color">{variant.mauSac?.tenMau || "-"}</span></td>
+                                                                    <td>{variant.soLuongTon ?? 0}</td>
+                                                                    <td><input type="number" min="0" step="1" value={detail?.soLuong ?? 0} onChange={(e) => detailIndex >= 0 && changeDetail(detailIndex, "soLuong", e.target.value)} placeholder="0" /></td>
+                                                                    <td><input type="number" min="0" step="1000" value={detail?.donGia ?? ""} onChange={(e) => detailIndex >= 0 && changeDetail(detailIndex, "donGia", e.target.value)} placeholder="Giá nhập" /></td>
+                                                                </tr>
+                                                            );
+                                                        })}
+                                                        </tbody>
+                                                    </table>
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                    <div className="kho-import-summary">
+                                        <div><span>Biến thể có số lượng</span><strong>{importSummary.variants}</strong></div>
+                                        <div><span>Tổng số lượng</span><strong>{importSummary.quantity.toLocaleString("vi-VN")}</strong></div>
+                                        <div><span>Tạm tính</span><strong>{importSummary.total.toLocaleString("vi-VN")} đ</strong></div>
+                                    </div>
+                                </section>
+                            ) : (
+                                <>
+                                    <div className="detail-heading">
+                                        <strong>Chi tiết sản phẩm điều chỉnh</strong>
+                                        <button type="button" onClick={addDetail}>+ Thêm dòng</button>
+                                    </div>
+                                    <div className="detail-list">
+                                        {phieuForm.chiTiet.map((item, index) => (
+                                            <div className="detail-row" key={index}>
+                                                <select value={item.sanPhamChiTietId} onChange={(e) => changeDetail(index, "sanPhamChiTietId", e.target.value)} required>
+                                                    <option value="">Chọn SKU</option>
+                                                    {spcts.map((spct) => <option key={spct.id} value={spct.id}>{spct.maSku} - {spct.sanPham?.tenSanPham || "Sản phẩm"} - Size {spct.kichCo?.tenKichCo || "-"} - {spct.mauSac?.tenMau || "-"} (tồn: {spct.soLuongTon ?? 0})</option>)}
+                                                </select>
+                                                <input type="number" value={item.soLuong} onChange={(e) => changeDetail(index, "soLuong", e.target.value)} placeholder="± Số lượng" required />
+                                                <button type="button" className="remove-detail" onClick={() => removeDetail(index)}>×</button>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </>
+                            )}
 
                             {phieuForm.loaiPhieu === "DIEU_CHINH" && (
                                 <div className="kho-note">
