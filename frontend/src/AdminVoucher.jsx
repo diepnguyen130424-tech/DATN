@@ -178,6 +178,7 @@ export default function AdminVoucher() {
     const [form, setForm] = useState(EMPTY_FORM);
     const [saving, setSaving] = useState(false);
     const [formError, setFormError] = useState("");
+    const [showConfirm, setShowConfirm] = useState(false);
     const modalRef = useRef(null);
     useEffect(() => {
         if (formError && modalRef.current) modalRef.current.scrollTo({ top: 0, behavior: "smooth" });
@@ -320,7 +321,16 @@ export default function AdminVoucher() {
         return "";
     };
 
+    // Bấm "Tạo mới / Cập nhật": kiểm tra hợp lệ rồi mở hộp thoại xác nhận
+    const handleAskSave = () => {
+        const err = validate();
+        if (err) { setFormError(err); return; }
+        setFormError("");
+        setShowConfirm(true);
+    };
+
     const handleSave = async () => {
+        setShowConfirm(false);
         const err = validate();
         if (err) { setFormError(err); return; }
 
@@ -687,7 +697,23 @@ export default function AdminVoucher() {
                         </div>
                         <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 24 }}>
                             <button type="button" onClick={closeModal} disabled={saving} style={{ padding: "10px 20px", border: "1px solid #ddd", borderRadius: 8, background: "#fff", cursor: "pointer" }}>Hủy</button>
-                            <button type="button" onClick={handleSave} disabled={saving} style={{ padding: "10px 20px", border: "none", borderRadius: 8, background: "#111", color: "#fff", cursor: "pointer", fontWeight: 700 }}>{saving ? "Đang lưu..." : editing ? "Cập nhật" : "Tạo mới"}</button>
+                            <button type="button" onClick={handleAskSave} disabled={saving} style={{ padding: "10px 20px", border: "none", borderRadius: 8, background: "#111", color: "#fff", cursor: "pointer", fontWeight: 700 }}>{saving ? "Đang lưu..." : editing ? "Cập nhật" : "Tạo mới"}</button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {showModal && showConfirm && (
+                <div onClick={() => setShowConfirm(false)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.55)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 200, padding: 20 }}>
+                    <div role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} style={{ background: "#fff", borderRadius: 12, padding: 24, width: "100%", maxWidth: 420, boxShadow: "0 10px 40px rgba(0,0,0,.25)" }}>
+                        <h3 style={{ margin: "0 0 12px", fontSize: 18 }}>{editing ? "Xác nhận cập nhật" : "Xác nhận tạo voucher"}</h3>
+                        <p style={{ margin: "0 0 20px", fontSize: 14, lineHeight: 1.6, color: "#555" }}>
+                            Bạn có chắc muốn {editing ? "cập nhật" : "tạo"} voucher <strong style={{ color: "#111" }}>{form.maVoucher.trim().toUpperCase()}</strong>
+                            {form.tenVoucher.trim() ? <> ({form.tenVoucher.trim()})</> : null}?
+                        </p>
+                        <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
+                            <button type="button" onClick={() => setShowConfirm(false)} style={{ padding: "10px 20px", border: "1px solid #ddd", borderRadius: 8, background: "#fff", cursor: "pointer" }}>Kiểm tra lại</button>
+                            <button type="button" autoFocus onClick={handleSave} style={{ padding: "10px 20px", border: "none", borderRadius: 8, background: "#d94b3f", color: "#fff", cursor: "pointer", fontWeight: 700 }}>{editing ? "Xác nhận cập nhật" : "Xác nhận tạo"}</button>
                         </div>
                     </div>
                 </div>

@@ -1,15 +1,58 @@
 /* eslint-disable react-hooks/set-state-in-effect, no-empty */
 import { useEffect, useMemo, useRef, useState } from "react";
+import { anhUrl } from "./CatalogCrud";
 import "./AdminKhuyenMai.css";
 
 const API = "http://localhost:8080/api";
 const CACHE_KEY = "admin_khuyen_mai_cache";
 
+// Dùng chung cache sản phẩm với App.jsx ("fshop:products-v2") để luôn là dữ liệu mới.
+const PRODUCTS_CACHE_KEY = "fshop:products-v2";
+// Cache cũ của trang khuyến mãi (dữ liệu sản phẩm cũ) -> xóa đi.
+const OLD_PROMO_CACHE_KEYS = ["fshop:promo:products", "fshop:promo:variants"];
+
+const isHoatDong = (t) => t === "HOAT_DONG" || t === "ACTIVE";
+const isVariantHoatDong = (v) =>
+    isHoatDong(v?.trangThai) && isHoatDong(v?.mauSac?.trangThai) && isHoatDong(v?.kichCo?.trangThai);
+
+// Chỉ giữ sản phẩm + biến thể đang hoạt động (giống App.jsx), bỏ hết dữ liệu cũ/ngừng.
+function cleanProducts(list) {
+    return (Array.isArray(list) ? list : [])
+        .filter((p) => isHoatDong(p?.trangThai))
+        .map((p) => ({ ...p, chiTiets: (Array.isArray(p.chiTiets) ? p.chiTiets : []).filter(isVariantHoatDong) }));
+}
+
+function readSharedProducts() {
+    try {
+        const raw = localStorage.getItem(PRODUCTS_CACHE_KEY) ?? sessionStorage.getItem(PRODUCTS_CACHE_KEY);
+        if (!raw) return [];
+        const entry = JSON.parse(raw);
+        return cleanProducts(entry?.data);
+    } catch { return []; }
+}
+
+function writeSharedProducts(list) {
+    try { localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify({ time: Date.now(), data: list })); } catch { /* optional */ }
+}
+
+function buildVariantMap(products) {
+    const map = {};
+    products.forEach((p) => { map[String(p.id)] = Array.isArray(p.chiTiets) ? p.chiTiets : []; });
+    return map;
+}
+
+function layAnhSp(sp) {
+    const variants = Array.isArray(sp?.chiTiets) ? sp.chiTiets : [];
+    const raw = sp?.hinhAnh || sp?.anh || sp?.urlAnh || sp?.hinhAnhSanPham
+        || variants.map((v) => v?.hinhAnh || v?.anh || v?.urlAnh || v?.hinhAnhSanPham).find(Boolean);
+    const text = String(raw || "").trim();
+    return text ? anhUrl(text) : "";
+}
+
 const EMPTY_FORM = {
     tenChuongTrinh: "",
     loaiGiam: "PHAN_TRAM",
     giaTriGiam: "",
-    giamToiDa: "",
     ngayBatDau: "",
     ngayKetThuc: "",
     trangThai: "HOAT_DONG",
@@ -108,10 +151,11 @@ export default function AdminKhuyenMai() {
     const [form, setForm] = useState(EMPTY_FORM);
     const [saving, setSaving] = useState(false);
     const [formError, setFormError] = useState("");
+    const [showConfirm, setShowConfirm] = useState(false);
 
-    const [sanPhamList, setSanPhamList] = useState(() => { try { return JSON.parse(sessionStorage.getItem("fshop:promo:products") || "[]"); } catch { return []; } });
+    const [sanPhamList, setSanPhamList] = useState(() => readSharedProducts());
     const [activeSanPhamIds, setActiveSanPhamIds] = useState([]);
-    const [bienTheTheoSanPham, setBienTheTheoSanPham] = useState(() => { try { return JSON.parse(sessionStorage.getItem("fshop:promo:variants") || "{}"); } catch { return {}; } });
+    const [bienTheTheoSanPham, setBienTheTheoSanPham] = useState(() => buildVariantMap(readSharedProducts()));
     const [selectedBienTheIds, setSelectedBienTheIds] = useState([]);
 
     // Tìm kiếm / lọc sản phẩm trong trang thêm - sửa
@@ -179,18 +223,50 @@ export default function AdminKhuyenMai() {
     };
 
     useEffect(() => {
+        // Xóa dữ liệu sản phẩm cũ của trang khuyến mãi
+        try { OLD_PROMO_CACHE_KEYS.forEach((k) => { sessionStorage.removeItem(k); localStorage.removeItem(k); }); } catch { /* optional */ }
+
         let cancelled = false;
+        const apply = (raw) => {
+            if (cancelled) return;
+            const products = cleanProducts(raw);
+            setSanPhamList(products);
+            setBienTheTheoSanPham(buildVariantMap(products));
+            const validIds = new Set(products.flatMap((p) => p.chiTiets.map((v) => v.id)));
+            setSelectedBienTheIds((old) => old.filter((id) => validIds.has(id)));
+            setActiveSanPhamIds((old) => old.filter((id) => products.some((p) => String(p.id) === id)));
+            writeSharedProducts(raw);
+        };
         const loadProductsAndVariants = async () => {
             try {
-                const res = await fetch(`${API}/san-pham/kem-bien-the`, { cache: "no-store" });
-                if (!res.ok) throw new Error("Không tải được sản phẩm áp dụng khuyến mãi");
-                const data = await res.json();
-                if (cancelled) return;
-                const products = Array.isArray(data) ? data : [];
-                const variants = {};
-                products.forEach((product) => { variants[String(product.id)] = Array.isArray(product.chiTiets) ? product.chiTiets : []; });
-                setSanPhamList(products); setBienTheTheoSanPham(variants);
-                try { sessionStorage.setItem("fshop:promo:products", JSON.stringify(products)); sessionStorage.setItem("fshop:promo:variants", JSON.stringify(variants)); } catch { /* optional */ }
+                // Giống App.jsx: ưu tiên 1 request trả sản phẩm + biến thể
+                const fast = await fetch(`${API}/san-pham/kem-bien-the`, { cache: "no-store" });
+                if (fast.ok) {
+                    const data = await fast.json();
+                    if (Array.isArray(data)) {
+                        apply(data.map((p) => ({ ...p, chiTiets: Array.isArray(p.chiTiets) ? p.chiTiets : [] })));
+                        return;
+                    }
+                }
+            } catch (e) { console.warn("Đường tải nhanh lỗi, dùng đường cũ:", e); }
+            try {
+                // Dự phòng: 2 request rồi ghép
+                const [pRes, vRes] = await Promise.all([
+                    fetch(`${API}/san-pham`, { cache: "no-store" }),
+                    fetch(`${API}/san-pham-chi-tiet`, { cache: "no-store" }),
+                ]);
+                if (!pRes.ok) throw new Error("Không tải được sản phẩm áp dụng khuyến mãi");
+                const products = await pRes.json();
+                const variants = vRes.ok ? await vRes.json() : [];
+                const byProduct = new Map();
+                (Array.isArray(variants) ? variants : []).forEach((v) => {
+                    const id = v?.sanPham?.id;
+                    if (id == null) return;
+                    const key = String(id);
+                    if (!byProduct.has(key)) byProduct.set(key, []);
+                    byProduct.get(key).push(v);
+                });
+                apply((Array.isArray(products) ? products : []).map((p) => ({ ...p, chiTiets: byProduct.get(String(p.id)) || [] })));
             } catch (error) { console.warn("Không thể đồng bộ danh sách sản phẩm khuyến mãi:", error); }
         };
         void loadProductsAndVariants();
@@ -216,7 +292,6 @@ export default function AdminKhuyenMai() {
             tenChuongTrinh: v.tenChuongTrinh || "",
             loaiGiam: v.loaiGiam || "PHAN_TRAM",
             giaTriGiam: v.giaTriGiam ?? "",
-            giamToiDa: v.giamToiDa ?? "",
             ngayBatDau: v.ngayBatDau ? v.ngayBatDau.slice(0, 16) : "",
             ngayKetThuc: v.ngayKetThuc ? v.ngayKetThuc.slice(0, 16) : "",
             trangThai: isBat(v) ? TT_BAT : TT_TAT,
@@ -268,7 +343,16 @@ export default function AdminKhuyenMai() {
         return "";
     };
 
+    // Bấm "Tạo mới / Cập nhật": kiểm tra hợp lệ rồi mở hộp thoại xác nhận
+    const handleAskSave = () => {
+        const err = validate();
+        if (err) { setFormError(err); return; }
+        setFormError("");
+        setShowConfirm(true);
+    };
+
     const handleSave = async () => {
+        setShowConfirm(false);
         const err = validate();
         if (err) { setFormError(err); return; }
 
@@ -280,7 +364,7 @@ export default function AdminKhuyenMai() {
                 tenChuongTrinh: form.tenChuongTrinh.trim(),
                 loaiGiam: form.loaiGiam,
                 giaTriGiam: Number(form.giaTriGiam),
-                giamToiDa: form.loaiGiam === "PHAN_TRAM" ? (form.giamToiDa ? Number(form.giamToiDa) : null) : null,
+                giamToiDa: null,
                 ngayBatDau: form.ngayBatDau + ":00",
                 ngayKetThuc: form.ngayKetThuc + ":00",
                 trangThai: form.trangThai,
@@ -392,7 +476,7 @@ export default function AdminKhuyenMai() {
                 tenChuongTrinh: v.tenChuongTrinh,
                 loaiGiam: v.loaiGiam,
                 giaTriGiam: Number(v.giaTriGiam),
-                giamToiDa: v.loaiGiam === "PHAN_TRAM" ? (v.giamToiDa ? Number(v.giamToiDa) : null) : null,
+                giamToiDa: null,
                 ngayBatDau: String(v.ngayBatDau).slice(0, 16) + ":00",
                 ngayKetThuc: String(v.ngayKetThuc).slice(0, 16) + ":00",
                 trangThai: trangThaiMoi,
@@ -543,12 +627,6 @@ export default function AdminKhuyenMai() {
                                 </div>
                             </div>
 
-                            {form.loaiGiam === "PHAN_TRAM" && (
-                                <div className="km-form-group">
-                                    <label className="km-label">Số tiền giảm tối đa (đ) <span>(để trống nếu không giới hạn)</span></label>
-                                    <input className="km-input-base" type="number" value={form.giamToiDa} onChange={(e) => handleChange("giamToiDa", e.target.value)} placeholder="VD: 200000" />
-                                </div>
-                            )}
 
                             <div className="km-form-group">
                                 <label className="km-label">Ngày bắt đầu *</label>
@@ -626,7 +704,7 @@ export default function AdminKhuyenMai() {
                                 const isActive = activeSanPhamIds.includes(key);
                                 const variants = bienTheTheoSanPham[key] || [];
                                 const soChon = variants.filter((b) => selectedBienTheIds.includes(b.id)).length;
-                                const img = sp.hinhAnh || sp.anhDaiDien;
+                                const img = layAnhSp(sp);
 
                                 return (
                                     <div
@@ -728,11 +806,29 @@ export default function AdminKhuyenMai() {
                     <div className="km-action-bar-inner">
                         <div className="km-action-error">{formError}</div>
                         <button className="km-btn-cancel" onClick={closeModal} disabled={saving}>Hủy</button>
-                        <button className="km-btn-save" onClick={handleSave} disabled={saving}>
+                        <button className="km-btn-save" onClick={handleAskSave} disabled={saving}>
                             {saving ? "Đang lưu..." : editing ? "Cập nhật" : "Tạo mới"}
                         </button>
                     </div>
                 </div>
+
+                {showConfirm && (
+                    <div className="km-confirm-overlay" onClick={() => setShowConfirm(false)}>
+                        <div className="km-confirm-box" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+                            <h3 className="km-confirm-title">{editing ? "Xác nhận cập nhật" : "Xác nhận tạo mới"}</h3>
+                            <p className="km-confirm-text">
+                                Bạn có chắc muốn {editing ? "cập nhật" : "tạo"} chương trình <strong>{form.tenChuongTrinh.trim()}</strong>
+                                {" "}áp dụng cho <strong>{selectedBienTheIds.length}</strong> biến thể?
+                            </p>
+                            <div className="km-confirm-actions">
+                                <button className="km-btn-cancel" onClick={() => setShowConfirm(false)}>Kiểm tra lại</button>
+                                <button className="km-btn-save" onClick={handleSave} autoFocus>
+                                    {editing ? "Xác nhận cập nhật" : "Xác nhận tạo"}
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                )}
             </div>
         );
     }
@@ -816,9 +912,7 @@ export default function AdminKhuyenMai() {
                                         <td>
                                             <div className="km-cell-stack">
                                                 <span>{v.loaiGiam === "PHAN_TRAM" ? `${v.giaTriGiam}%` : formatGia(v.giaTriGiam)}</span>
-                                                {v.loaiGiam === "PHAN_TRAM" && v.giamToiDa
-                                                    ? <small>Tối đa: {formatGia(v.giamToiDa)}</small>
-                                                    : <small>{v.loaiGiam === "PHAN_TRAM" ? "Không giới hạn" : "Giảm theo số tiền"}</small>}
+                                                <small>{v.loaiGiam === "PHAN_TRAM" ? "Giảm theo phần trăm" : "Giảm theo số tiền"}</small>
                                             </div>
                                         </td>
                                         <td><span className="km-chip km-chip-info">{(v.bienThes || []).length} biến thể</span></td>
