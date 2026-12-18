@@ -5575,6 +5575,34 @@ function OrderHistory({ taiKhoan, setPage, onRequestReturn }) {
         ["DA_GIAO", "Đã giao"],
     ];
 
+// Lấy thời gian thực tế của từng mốc trạng thái
+    const getThoiGianTrangThai = (order, statusKey) => {
+        const lichSu = Array.isArray(order?.__lichSu)
+            ? order.__lichSu
+            : [];
+
+        // Tìm lịch sử đúng trạng thái
+        const item = lichSu
+            .filter((item) =>
+                normalizeStatus(item?.trangThai || item?.tenTrangThai) === statusKey
+            )
+            .sort((a, b) =>
+                new Date(a?.thoiGian || 0) - new Date(b?.thoiGian || 0)
+            )[0];
+
+        // Nếu chưa có lịch sử CHỜ XÁC NHẬN,
+        // lấy thời gian tạo đơn hàng làm mốc ban đầu
+        if (statusKey === "CHO_XAC_NHAN") {
+            return item?.thoiGian ||
+                order?.ngayLap ||
+                order?.ngayTao ||
+                null;
+        }
+
+        return item?.thoiGian || null;
+    };
+
+
     return (
         <main className="order-history-page">
             <div className="container">
@@ -5732,19 +5760,44 @@ function OrderHistory({ taiKhoan, setPage, onRequestReturn }) {
 
                                             {detailError && <div className="order-inline-error">{detailError}</div>}
 
+
                                             <div className={`order-progress ${getStatus(selectedOrder).className}`}>
                                                 {steps.map(([key, label], index) => {
                                                     const currentStep = getStatus(selectedOrder).step;
                                                     const done = currentStep > index + 1;
                                                     const current = currentStep === index + 1;
+
+                                                    // Lấy ngày giờ từ lịch sử hóa đơn
+                                                    const thoiGian = getThoiGianTrangThai(selectedOrder, key);
+
                                                     return (
-                                                        <div className={`order-step ${done ? "done" : ""} ${current ? "current" : ""}`} key={key}>
-                                                            <span className="order-step-dot">{done ? "✓" : index + 1}</span>
+                                                        <div
+                                                            className={`order-step ${done ? "done" : ""} ${current ? "current" : ""}`}
+                                                            key={key}
+                                                        >
+                <span className="order-step-dot">
+                    {done ? "✓" : index + 1}
+                </span>
+
                                                             <span>{label}</span>
+
+                                                            {thoiGian && (
+                                                                <small style={{
+                                                                    display: "block",
+                                                                    marginTop: 6,
+                                                                    fontSize: 11,
+                                                                    color: "#777",
+                                                                    whiteSpace: "nowrap",
+                                                                    fontWeight: 400
+                                                                }}>
+                                                                    {formatDate(thoiGian)}
+                                                                </small>
+                                                            )}
                                                         </div>
                                                     );
                                                 })}
                                             </div>
+
 
                                             {getStatus(selectedOrder).className === "delivered" && (
                                                 <div className="order-received-box" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", margin: "18px 0 6px", padding: "12px 16px", borderRadius: 10, background: selectedOrder.ngayNhanHang ? "#ecfdf3" : "#fff7ed", border: `1px solid ${selectedOrder.ngayNhanHang ? "#abefc6" : "#fed7aa"}` }}>
