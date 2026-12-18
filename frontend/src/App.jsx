@@ -498,7 +498,25 @@ function AppInner() {
     })();
 
     const [taiKhoan, setTaiKhoan] = useState(tkDaLuu);
-    const [page, setPage] = useState(tkDaLuu ? layTrangTheoVaiTro(tkDaLuu) : "home");
+    const [page, setPageState] = useState(() => {
+        const vaiTro = String(tkDaLuu?.vaiTro || "").toUpperCase();
+        if (vaiTro === "QUAN_TRI") return "admin";
+        if (vaiTro === "NHAN_VIEN" || vaiTro === "NHÂN_VIÊN") return "employee";
+        const cacTrangKhachHang = new Set([
+            "home", "products", "detail", "cart", "checkout", "orders",
+            "favorites", "khuyen-mai", "contact", "login", "register", "returns"
+        ]);
+        try {
+            const trangDaLuu = sessionStorage.getItem("fshop:current-page");
+            return cacTrangKhachHang.has(trangDaLuu) ? trangDaLuu : "home";
+        } catch { return "home"; }
+    });
+    // Giữ trang hiện tại trong phiên trình duyệt để F5 không tự quay về Trang chủ.
+    const setPage = (nextPage) => {
+        const next = typeof nextPage === "function" ? nextPage(page) : nextPage;
+        try { sessionStorage.setItem("fshop:current-page", String(next)); } catch { /* storage có thể bị chặn */ }
+        setPageState(next);
+    };
     const [sepayReturn] = useState(() => {
         const params = new URLSearchParams(window.location.search);
         const ketQua = String(params.get("sepay") || "").toLowerCase();
@@ -511,7 +529,12 @@ function AppInner() {
     const [sanPhams, setSanPhams] = useState(() => readAppCache("products-v2") || []);
     const [loading, setLoading] = useState(() => !readAppCache("products-v2"));
     const [search, setSearch] = useState("");
-    const [selectedProduct, setSelectedProduct] = useState(null);
+    const [selectedProduct, setSelectedProduct] = useState(() => {
+        try {
+            const raw = sessionStorage.getItem("fshop:current-product");
+            return raw ? JSON.parse(raw) : null;
+        } catch { return null; }
+    });
     const [gioHang, setGioHang] = useState([]);
     const [gioHangId, setGioHangId] = useState(null);
     const [selectedVariantIds, setSelectedVariantIds] = useState([]);
@@ -691,6 +714,10 @@ function AppInner() {
 
     const dangXuat = () => {
         localStorage.removeItem("taiKhoan");
+        try {
+            sessionStorage.removeItem("fshop:current-page");
+            sessionStorage.removeItem("fshop:current-product");
+        } catch { /* bỏ qua */ }
         setTaiKhoan(null);
         setGioHang([]);
         setYeuThichIds([]);
@@ -1355,6 +1382,7 @@ function AppInner() {
             }
         }
         setSelectedProduct(productMoi);
+        try { sessionStorage.setItem("fshop:current-product", JSON.stringify(productMoi)); } catch { /* bỏ qua nếu storage đầy */ }
         setPage("detail");
         window.scrollTo({ top: 0, behavior: "smooth" });
     };
