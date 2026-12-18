@@ -22,6 +22,14 @@ import { RatingBadge, ProductReviews, ReviewModal } from "./Reviews";
 
 const API = "http://localhost:8080/api";
 
+// Sản phẩm mới tạo luôn đứng đầu; id là tiêu chí phụ khi ngày tạo trùng nhau.
+const sapXepSanPhamMoiNhat = (products) => [...(Array.isArray(products) ? products : [])].sort((a, b) => {
+    const timeA = a?.ngayTao ? new Date(a.ngayTao).getTime() : 0;
+    const timeB = b?.ngayTao ? new Date(b.ngayTao).getTime() : 0;
+    if (timeA !== timeB) return timeB - timeA;
+    return Number(b?.id || 0) - Number(a?.id || 0);
+});
+
 // Cache "hiện ngay – tải mới ngầm" (stale-while-revalidate). Dùng localStorage để lần mở web sau
 // (kể cả mở tab mới) vẫn có dữ liệu hiện tức thì; quá hạn thì bỏ để không hiện số liệu quá cũ.
 const APP_CACHE_TTL_MS = 30 * 60 * 1000; // Cache các dữ liệu phụ; danh sách sản phẩm được làm mới khi quay lại tab.
@@ -727,7 +735,7 @@ function AppInner() {
     const taiSanPham = async () => {
         const cached = readAppCache("products-v2");
         if (cached) {
-            setSanPhams(cached);
+            setSanPhams(sapXepSanPhamMoiNhat(cached));
             setLoading(false);
         } else {
             setLoading(true);
@@ -739,7 +747,7 @@ function AppInner() {
                 if (nhanh.ok) {
                     const dsNhanh = await nhanh.json();
                     if (Array.isArray(dsNhanh)) {
-                        const listNhanh = dsNhanh.map((product) => {
+                        const listNhanh = sapXepSanPhamMoiNhat(dsNhanh).map((product) => {
                             const chiTiets = Array.isArray(product.chiTiets) ? product.chiTiets : [];
                             const variantsForSale = chiTiets.filter(isVariantHoatDong);
                             const prices = variantsForSale
@@ -773,7 +781,7 @@ function AppInner() {
                 if (!variantsByProduct.has(key)) variantsByProduct.set(key, []);
                 variantsByProduct.get(key).push(variant);
             });
-            const list = (Array.isArray(products) ? products : []).map((product) => {
+            const list = sapXepSanPhamMoiNhat(products).map((product) => {
                 const chiTiets = variantsByProduct.get(String(product.id)) || [];
                 const variantsForSale = chiTiets.filter(isVariantHoatDong);
                 const prices = variantsForSale

@@ -11,7 +11,7 @@ public interface SanPhamRepository extends JpaRepository<SanPham, Long> {
 
     /** Lấy sản phẩm kèm danh mục + thương hiệu trong 1 truy vấn (tránh N+1 khi serialize JSON). */
     @EntityGraph(type = EntityGraph.EntityGraphType.LOAD, attributePaths = {"danhMuc", "thuongHieu"})
-    @Query("select s from SanPham s order by s.id")
+    @Query("select s from SanPham s order by s.ngayTao desc nulls last, s.id desc")
     List<SanPham> findAllWithRelations();
 
     boolean existsByMaSanPham(String maSanPham);
