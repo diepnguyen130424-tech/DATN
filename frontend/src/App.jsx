@@ -5,6 +5,8 @@ import "./Auth.css";
 import "./Cart.css";
 import "./CartV2.css";
 import "./CategoryNav.css";
+import "./Premium.css";
+import { useSiteFx, FxChrome, CountUp, Ic, bayVaoGio } from "./fx";
 import AITryOn from "./ai/AITryOn";
 // Tách code: trang quản trị / nhân viên / hoàn hàng / đăng nhập... chỉ tải khi người dùng thật sự vào.
 // (Trước đây toàn bộ ~28.000 dòng code nằm trong 1 file JS duy nhất, khách xem hàng cũng phải tải cả phần admin.)
@@ -484,7 +486,7 @@ function FavoriteProducts({ sanPhams, yeuThichIds = [], loading, xemSanPham, the
                             <button type="button" onClick={() => setPage("products")}>Khám phá sản phẩm →</button>
                         </div>
                     ) : (
-                        <div className="product-grid favorite-product-grid">
+                        <div className="product-grid favorite-product-grid fx-grid">
                             {favProducts.map((sp, index) => (
                                 <ProductCard key={sp.id} sanPham={sp} index={index}
                                              xemSanPham={xemSanPham} themVaoGio={themVaoGio}
@@ -1790,169 +1792,99 @@ function Header({ page, setPage, search, setSearch, tongSoLuong, taiKhoan, dangX
         dangXuat();
     };
 
-    // Style chung cho các nút Menu
-    const navBtnStyle = (isActive) => ({
-        color: isActive ? "#fff" : "#ccc",
-        background: "transparent",
-        border: "none",
-        cursor: "pointer",
-        fontWeight: "600",
-        fontSize: "14px",
-        whiteSpace: "nowrap",
-        padding: "8px 0"
-    });
+    const [daCuon, setDaCuon] = useState(false);
+    useEffect(() => {
+        const f = () => setDaCuon(window.scrollY > 24);
+        f();
+        window.addEventListener("scroll", f, { passive: true });
+        return () => window.removeEventListener("scroll", f);
+    }, []);
+
+    const navItems = [
+        { key: "home", label: "Trang chủ", on: page === "home", go: () => { setMenuMo(null); setPage("home"); } },
+        { key: "products", label: "Sản phẩm", on: page === "products", go: () => { setMenuMo(null); setPage("products"); } },
+        { key: "danhmuc", label: "Danh mục", on: menuMo === "danhmuc", go: () => setMenuMo(menuMo === "danhmuc" ? null : "danhmuc") },
+        { key: "thuonghieu", label: "Thương hiệu", on: menuMo === "thuonghieu", go: () => setMenuMo(menuMo === "thuonghieu" ? null : "thuonghieu") },
+        { key: "khuyen-mai", label: "Khuyến mãi", on: page === "khuyen-mai", go: () => setPage("khuyen-mai") },
+        { key: "contact", label: "Liên hệ", on: page === "contact", go: () => { setMenuMo(null); setPage("contact"); window.scrollTo({ top: 0, behavior: "smooth" }); } },
+    ];
 
     return (
-        <header className="site-header" style={{ background: "#1a1a1a", width: "100%", position: "relative", zIndex: 100 }}>
-            {/* Tăng padding 2 bên lên 24px, dùng nowrap để ép 1 dòng */}
-            <div style={{ display: "flex", flexWrap: "nowrap", alignItems: "center", justifyContent: "space-between", gap: "10px", width: "100%", maxWidth: "1400px", padding: "12px 24px", boxSizing: "border-box", margin: "0 auto" }}>
+        <header className={`fx-header${daCuon ? " is-scrolled" : ""}`}>
+            <div className="fx-header-in">
+                <button type="button" className="fx-brand" onClick={() => setPage("home")} aria-label="FShop - Trang chủ">
+                    <span className="fx-brand-mark"><b>F</b></span>
+                    <span className="fx-brand-name">FShop</span>
+                </button>
 
-                {/* BÊN TRÁI: Logo + Menu (Thu hẹp gap) */}
-                <div style={{ display: "flex", alignItems: "center", gap: "16px", flexShrink: 0 }}>
-                    <button type="button" onClick={() => setPage("home")} style={{ display: "flex", alignItems: "center", gap: "8px", background: "transparent", border: "none", cursor: "pointer", padding: 0 }}>
-                        <span style={{ background: "#dc2626", color: "#fff", width: "36px", height: "36px", display: "flex", alignItems: "center", justifyContent: "center", borderRadius: "8px", fontWeight: "bold", fontSize: "20px" }}>F</span>
-                        <span style={{ color: "#fff", fontSize: "22px", fontWeight: "bold" }}>FShop</span>
-                    </button>
+                <nav className="fx-nav" aria-label="Điều hướng chính">
+                    {navItems.map((n) => (
+                        <button key={n.key} type="button" className={`fx-nav-btn${n.on ? " on" : ""}`} onClick={n.go}>{n.label}</button>
+                    ))}
+                </nav>
 
-                    <nav style={{ display: "flex", alignItems: "center", gap: "16px" }}>
-                        <button type="button" style={navBtnStyle(page === "home")} onClick={() => setPage("home")}>Trang chủ</button>
-                        <button type="button" style={navBtnStyle(page === "products")} onClick={() => setPage("products")}>Sản phẩm</button>
-                        <button type="button" style={navBtnStyle(menuMo === "danhmuc")} onClick={() => setMenuMo(menuMo === "danhmuc" ? null : "danhmuc")}>Danh mục </button>
-                        <button type="button" style={navBtnStyle(menuMo === "thuonghieu")} onClick={() => setMenuMo(menuMo === "thuonghieu" ? null : "thuonghieu")}>Thương hiệu</button>
-                        <button type="button" style={navBtnStyle(page === "khuyen-mai")} onClick={() => setPage("khuyen-mai")}>Khuyến mãi</button>
-                        <button type="button" style={navBtnStyle(page === "contact")} onClick={() => { setMenuMo(null); setPage("contact"); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Liên hệ</button>
-                    </nav>
-                </div>
+                <form className="fx-search" role="search" onSubmit={(e) => { e.preventDefault(); submitSearch(); }}>
+                    <Ic.search width={17} height={17} />
+                    <input type="text" placeholder="Tìm giày bạn muốn..." aria-label="Tìm kiếm sản phẩm" value={search} onChange={(e) => setSearch(e.target.value)} />
+                    <button type="submit" className="fx-ripple">Tìm</button>
+                </form>
 
-                {/* Ở GIỮA: Thanh tìm kiếm (Thu nhỏ maxWidth lại) */}
-                <div style={{ flex: "1 1 auto", display: "flex", justifyContent: "center", maxWidth: "320px", margin: "0 12px" }}>
-                    <form onSubmit={(e) => { e.preventDefault(); submitSearch(); }}
-                          style={{
-                              display: "flex", width: "100%", margin: 0, padding: "3px",
-                              background: "#fff", borderRadius: "8px",
-                              height: "38px", boxSizing: "border-box", alignItems: "center",
-                              border: "1px solid #e5e7eb"
-                          }}>
-                        <input
-                            type="text"
-                            placeholder="Tìm kiếm sản phẩm..."
-                            value={search}
-                            onChange={(e) => setSearch(e.target.value)}
-                            style={{
-                                flex: 1, minWidth: 0, border: "none", outline: "none",
-                                background: "transparent", padding: "0 10px",
-                                fontSize: "13px", color: "#333", height: "100%"
-                            }}
-                        />
-                        <button
-                            type="submit"
-                            style={{
-                                width: "44px", height: "100%", background: "#dc2626",
-                                border: "none", borderRadius: "6px", color: "#fff",
-                                cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0
-                            }}
-                        >
-                            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                                <circle cx="11" cy="11" r="8"></circle>
-                                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-                            </svg>
-                        </button>
-                    </form>
-                </div>
-
-                {/* BÊN PHẢI: Các Icon (Thu hẹp gap để không bị tràn) */}
-                <div style={{ display: "flex", alignItems: "center", gap: "14px", flexShrink: 0 }}>
-                    {vaiTro === "QUAN_TRI" && <button type="button" style={{ background: "#dc2626", color: "#fff", border: "none", padding: "6px 10px", borderRadius: "6px", cursor: "pointer", whiteSpace: "nowrap", fontSize: "13px", fontWeight: "600" }} onClick={() => setPage("admin")}>Admin</button>}
-                    {(vaiTro === "NHAN_VIEN" || vaiTro === "NHÂN_VIÊN") && <button type="button" style={{ background: "#dc2626", color: "#fff", border: "none", padding: "6px 10px", borderRadius: "6px", cursor: "pointer", whiteSpace: "nowrap", fontSize: "13px", fontWeight: "600" }} onClick={() => setPage("employee")}>Nhân viên</button>}
+                <div className="fx-actions">
+                    {vaiTro === "QUAN_TRI" && <button type="button" className="fx-pill" onClick={() => setPage("admin")}>Admin</button>}
+                    {(vaiTro === "NHAN_VIEN" || vaiTro === "NHÂN_VIÊN") && <button type="button" className="fx-pill" onClick={() => setPage("employee")}>Nhân viên</button>}
 
                     {!taiKhoan && (<>
-                        <button type="button" style={{ background: "transparent", color: "#fff", border: "1px solid #fff", padding: "6px 10px", borderRadius: "6px", cursor: "pointer", whiteSpace: "nowrap", fontSize: "13px" }} onClick={() => setPage("login")}>Đăng nhập</button>
-                        <button type="button" style={{ background: "#fff", color: "#000", border: "1px solid #fff", padding: "6px 10px", borderRadius: "6px", cursor: "pointer", whiteSpace: "nowrap", fontSize: "13px", fontWeight: "600" }} onClick={() => setPage("register")}>Đăng ký</button>
+                        <button type="button" className="fx-btn-ghost" onClick={() => setPage("login")}>Đăng nhập</button>
+                        <button type="button" className="fx-btn-solid fx-ripple" onClick={() => setPage("register")}>Đăng ký</button>
                     </>)}
 
                     {taiKhoan && (
                         <>
-                            {/* Yêu thích */}
-                            <button type="button" onClick={moTrangYeuThich} style={{ background: "transparent", color: "#fff", border: "none", cursor: "pointer", display: "flex", alignItems: "center", gap: "5px", whiteSpace: "nowrap", padding: 0 }}>
-                                <span style={{ fontSize: "18px", position: "relative", lineHeight: 1 }}>
-                                    {yeuThichCount > 0 ? "♥" : "♡"}
-                                    {yeuThichCount > 0 && <b style={{ position: "absolute", top: "-4px", right: "-6px", background: "#dc2626", color: "#fff", fontSize: "9px", padding: "1px 3px", borderRadius: "10px" }}>{yeuThichCount}</b>}
+                            <button type="button" className="fx-act" onClick={moTrangYeuThich} aria-label="Sản phẩm yêu thích">
+                                <span className="fx-act-ico">
+                                    {yeuThichCount > 0 ? <Ic.heartFill /> : <Ic.heart />}
+                                    {yeuThichCount > 0 && <b key={yeuThichCount} className="fx-badge">{yeuThichCount}</b>}
                                 </span>
-                                <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", lineHeight: "1.1" }}>
-                                    <small style={{ fontSize: "10px", color: "#999" }}>Yêu thích</small>
-                                    <strong style={{ fontSize: "12px" }}>{yeuThichCount} SP</strong>
-                                </div>
+                                <span className="fx-act-txt"><small>Yêu thích</small><strong>{yeuThichCount} SP</strong></span>
                             </button>
 
-                            {/* Đơn hàng */}
                             {vaiTro === "KHACH_HANG" && (
-                                <button type="button" onClick={() => setPage("orders")} style={{ background: "transparent", color: "#fff", border: "none", cursor: "pointer", display: "flex", alignItems: "center", gap: "5px", whiteSpace: "nowrap", padding: 0 }}>
-                                    <span style={{ fontSize: "18px", lineHeight: 1 }}>📦</span>
-                                    <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", lineHeight: "1.1" }}>
-                                        <small style={{ fontSize: "10px", color: "#999" }}>Đơn hàng</small>
-                                        <strong style={{ fontSize: "12px" }}>Trạng thái</strong>
-                                    </div>
+                                <button type="button" className="fx-act" onClick={() => setPage("orders")}>
+                                    <span className="fx-act-ico"><Ic.box /></span>
+                                    <span className="fx-act-txt"><small>Đơn hàng</small><strong>Trạng thái</strong></span>
                                 </button>
                             )}
 
-                            {/* Thông báo voucher */}
                             {vaiTro === "KHACH_HANG" && (
-                                <div style={{ color: "#fff" }}>
+                                <div className="fx-act-wrap">
                                     <ThongBaoVoucher list={thongBaoVoucher} onRead={docThongBao} onClear={xoaThongBao} />
                                 </div>
                             )}
 
-                            {/* Tài khoản */}
-                            <div ref={taiKhoanWrapRef} style={{ position: "relative", display: "inline-flex" }}>
-                                <button
-                                    type="button"
-                                    onClick={() => setMenuTaiKhoan(v => !v)}
-                                    style={{ background: "transparent", color: "#fff", border: "none", cursor: "pointer", display: "flex", alignItems: "center", gap: "5px", whiteSpace: "nowrap", padding: 0 }}
-                                >
-                                    <span style={{ fontSize: "18px", lineHeight: 1 }}>♙</span>
-                                    <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", lineHeight: "1.1" }}>
-                                        <small style={{ fontSize: "10px", color: "#999" }}>Tài khoản</small>
-                                        <strong style={{ fontSize: "12px", maxWidth: "60px", overflow: "hidden", textOverflow: "ellipsis" }}>{taiKhoan.tenDangNhap}</strong>
-                                    </div>
+                            <div ref={taiKhoanWrapRef} className="fx-user">
+                                <button type="button" className="fx-act" onClick={() => setMenuTaiKhoan(v => !v)} aria-expanded={menuTaiKhoan} aria-haspopup="menu">
+                                    <span className="fx-act-ico"><Ic.user /></span>
+                                    <span className="fx-act-txt"><small>Tài khoản</small><strong className="fx-ellip">{taiKhoan.tenDangNhap}</strong></span>
                                 </button>
                                 {menuTaiKhoan && (
-                                    <div style={{
-                                        position: "absolute", top: "calc(100% + 8px)", right: 0,
-                                        minWidth: 220, background: "#fff",
-                                        border: "1px solid #eee", borderRadius: 12,
-                                        boxShadow: "0 12px 40px rgba(0,0,0,.18)",
-                                        zIndex: 10002, overflow: "hidden", color: "#333"
-                                    }}>
-                                        <div style={{ padding: "12px 14px", borderBottom: "1px solid #f0f0f0" }}>
-                                            <div style={{ fontSize: 11, color: "#999", textTransform: "uppercase", letterSpacing: 0.5 }}>Đăng nhập với</div>
-                                            <div style={{ fontSize: 14, fontWeight: 700, color: "#222", marginTop: 3, overflowWrap: "anywhere" }}>{taiKhoan.tenDangNhap}</div>
+                                    <div className="fx-menu" role="menu">
+                                        <div className="fx-menu-head">
+                                            <small>Đăng nhập với</small>
+                                            <strong>{taiKhoan.tenDangNhap}</strong>
                                         </div>
-                                        <button
-                                            type="button"
-                                            onClick={handleDangXuat}
-                                            style={{
-                                                display: "flex", alignItems: "center", gap: 8,
-                                                width: "100%", padding: "12px 14px",
-                                                border: 0, background: "#fff", textAlign: "left", cursor: "pointer",
-                                                color: "#c0392b", fontSize: 14, fontWeight: 600,
-                                            }}
-                                        >
-                                            <span style={{ fontSize: 16 }}>⏻</span> Đăng xuất
+                                        <button type="button" role="menuitem" className="fx-menu-item" onClick={handleDangXuat}>
+                                            <Ic.logout width={17} height={17} /> Đăng xuất
                                         </button>
                                     </div>
                                 )}
                             </div>
 
-                            {/* Giỏ hàng */}
-                            <button type="button" onClick={() => setPage("cart")} style={{ background: "transparent", color: "#fff", border: "none", cursor: "pointer", display: "flex", alignItems: "center", gap: "5px", whiteSpace: "nowrap", padding: 0 }}>
-                                <span style={{ fontSize: "18px", position: "relative", lineHeight: 1 }}>
-                                    🛒
-                                    {tongSoLuong > 0 && <b style={{ position: "absolute", top: "-4px", right: "-6px", background: "#dc2626", color: "#fff", fontSize: "9px", padding: "1px 3px", borderRadius: "10px" }}>{tongSoLuong}</b>}
+                            <button type="button" className="fx-act fx-cart-btn" onClick={() => setPage("cart")} aria-label={`Giỏ hàng, ${tongSoLuong} sản phẩm`}>
+                                <span className="fx-act-ico">
+                                    <Ic.cart />
+                                    {tongSoLuong > 0 && <b key={tongSoLuong} className="fx-badge">{tongSoLuong}</b>}
                                 </span>
-                                <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", lineHeight: "1.1" }}>
-                                    <small style={{ fontSize: "10px", color: "#999" }}>Giỏ hàng</small>
-                                    <strong style={{ fontSize: "12px" }}>{tongSoLuong} SP</strong>
-                                </div>
+                                <span className="fx-act-txt"><small>Giỏ hàng</small><strong>{tongSoLuong} SP</strong></span>
                             </button>
                         </>
                     )}
@@ -1960,18 +1892,18 @@ function Header({ page, setPage, search, setSearch, tongSoLuong, taiKhoan, dangX
             </div>
 
             {menuMo && (
-                <div className="site-mega-menu" style={{ position: "absolute", top: "100%", left: 0, right: 0, background: "#fff", zIndex: 999, boxShadow: "0 10px 20px rgba(0,0,0,0.1)" }}>
-                    <div className="container" style={{ maxWidth: "1400px", margin: "0 auto", padding: "20px" }}>
+                <div className="fx-mega">
+                    <div className="fx-mega-in">
                         {menuMo === "thuonghieu" && (thuongHieuList.length === 0 ? (
                             <p className="mega-empty">Chưa có thương hiệu nào.</p>
                         ) : (
-                            <div className="mega-grid mega-brand-grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(120px, 1fr))", gap: "20px" }}>
+                            <div className="mega-grid mega-brand-grid">
                                 {thuongHieuList.map((th) => {
                                     const tenHT = String(th.tenThuongHieu || "").trim().toLowerCase() === "post" ? "Adidas" : th.tenThuongHieu;
                                     return (
                                         <button type="button" key={th.id} className="mega-brand" title={tenHT}
                                                 onClick={() => { setMenuMo(null); chonThuongHieu(String(th.tenThuongHieu || "").trim().toLowerCase() === "post" ? "adidas" : th.tenThuongHieu); }}>
-                                            {th.hinhAnh ? <img src={anhUrl(th.hinhAnh)} alt={tenHT} style={{ width: "100%", objectFit: "contain" }} /> : <span className="mega-brand-text">{tenHT}</span>}
+                                            {th.hinhAnh ? <img src={anhUrl(th.hinhAnh)} alt={tenHT} /> : <span className="mega-brand-text">{tenHT}</span>}
                                         </button>
                                     );
                                 })}
@@ -2003,6 +1935,16 @@ function Header({ page, setPage, search, setSearch, tongSoLuong, taiKhoan, dangX
         </header>
     );
 }
+const dichVuIcon = [Ic.truck, Ic.shield, Ic.refresh, Ic.lock];
+const tickerItems = ["Miễn phí vận chuyển từ 500.000đ", "Hàng chính hãng 100%", "Hoàn hàng trong 7 ngày", "Thanh toán an toàn", "Giày nam mới về mỗi tuần"];
+const heroSpeedLines = [
+    { top: "14%", w: "26vw", d: "0s", t: "3.4s" },
+    { top: "31%", w: "38vw", d: "1.1s", t: "2.9s" },
+    { top: "52%", w: "22vw", d: "0.5s", t: "3.8s" },
+    { top: "68%", w: "34vw", d: "1.8s", t: "3.1s" },
+    { top: "85%", w: "28vw", d: "0.9s", t: "3.6s" },
+];
+
 function Home({ sanPhams, loading, xemSanPham, themVaoGio, setPage,
                   thuongHieuList = [], danhMucList = [], chonThuongHieu, chonDanhMuc,
                   yeuThichIds = [], toggleYeuThich = () => {}, khuyenMaiActive = null }) {
@@ -2012,89 +1954,118 @@ function Home({ sanPhams, loading, xemSanPham, themVaoGio, setPage,
     useEffect(() => { const img = new Image(); img.src = heroSlides[(heroIndex + 1) % heroSlides.length].image; }, [heroIndex]);
     const nextHero = () => setHeroIndex((c) => (c + 1) % heroSlides.length);
     const prevHero = () => setHeroIndex((c) => (c - 1 + heroSlides.length) % heroSlides.length);
+    const soSlide = (n) => String(n).padStart(2, "0");
+    const danhMucHienThi = danhMucList.length > 0
+        ? danhMucList.slice(0, 4).map((dm, i) => ({
+            ten: dm.tenDanhMuc,
+            moTa: dm.moTa || danhMuc[i % danhMuc.length].moTa,
+            // Ưu tiên ảnh local thay vì URL hinhAnh cũ đang bị lỗi.
+            anh: danhMuc[i % danhMuc.length].anh,
+        }))
+        : danhMuc;
     return (<>
-        <section className="hero">
-            <img key={heroIndex} src={hero.image} alt={hero.label} className="hero-image" style={{ animation: "heroFade 0.7s ease" }} />
-            <div className="hero-overlay"></div>
-            <div className="container hero-container">
-                <div className="hero-content" key={`hc-${heroIndex}`} style={{ animation: "heroContentFade 0.7s ease" }}>
-                    <div className="hero-label">{hero.label}</div>
-                    <h1>{hero.title1}<br />{hero.title2}</h1>
+        <section className="fx-hero" aria-roledescription="carousel" aria-label="Banner nổi bật">
+            <div className="fx-hero-media">
+                <img key={heroIndex} src={hero.image} alt="" className="fx-hero-img" />
+            </div>
+            <div className="fx-hero-glow" aria-hidden="true"></div>
+            <div className="fx-hero-speed" aria-hidden="true">
+                {heroSpeedLines.map((l, i) => (
+                    <i key={i} style={{ top: l.top, width: l.w, animationDelay: l.d, animationDuration: l.t }} />
+                ))}
+            </div>
+            <div className="container fx-hero-wrap">
+                <div className="fx-hero-content" key={`hc-${heroIndex}`}>
+                    <span className="fx-hero-chip"><i></i>{hero.label}</span>
+                    <h1>
+                        <span className="fx-line"><span>{hero.title1}</span></span>
+                        <span className="fx-line"><span>{hero.title2}</span></span>
+                    </h1>
                     <p>{hero.description}</p>
-                    <button className="primary-button" onClick={() => setPage("products")}>Mua ngay →</button>
+                    <div className="fx-hero-cta">
+                        <button type="button" className="fx-cta fx-ripple" onClick={() => setPage("products")}>
+                            <span>Mua ngay</span><Ic.arrow width={20} height={20} />
+                        </button>
+                        <button type="button" className="fx-ghost" onClick={() => setPage("khuyen-mai")}>Xem khuyến mãi</button>
+                    </div>
                 </div>
-                <div className="hero-services">
-                    {dichVu.slice(0, 3).map((i) => (
-                        <div className="hero-service" key={i.title}>
-                            <div className="service-icon">{i.icon}</div>
-                            <div><strong>{i.title}</strong><span>{i.desc}</span></div>
-                        </div>
+            </div>
+            <button type="button" className="fx-hero-arrow prev" aria-label="Ảnh trước" onClick={prevHero}><Ic.chevL /></button>
+            <button type="button" className="fx-hero-arrow next" aria-label="Ảnh tiếp" onClick={nextHero}><Ic.chevR /></button>
+            <div className="fx-hero-foot">
+                <div className="fx-dots">
+                    {heroSlides.map((_, i) => (
+                        <button key={i} type="button" aria-label={`Banner ${i + 1}`} aria-current={i === heroIndex} className={i === heroIndex ? "on" : ""} onClick={() => setHeroIndex(i)}>
+                            {i === heroIndex && <i key={`f-${heroIndex}`}></i>}
+                        </button>
                     ))}
                 </div>
+                <span className="fx-hero-count"><b>{soSlide(heroIndex + 1)}</b><em>/</em>{soSlide(heroSlides.length)}</span>
             </div>
-            <button type="button" aria-label="Ảnh trước" onClick={prevHero} style={{ position: "absolute", left: "28px", top: "50%", transform: "translateY(-50%)", width: "46px", height: "46px", borderRadius: "50%", border: "1px solid rgba(255,255,255,.5)", background: "rgba(0,0,0,.28)", color: "#fff", fontSize: "28px", cursor: "pointer", zIndex: 5 }}>‹</button>
-            <button type="button" aria-label="Ảnh tiếp" onClick={nextHero} style={{ position: "absolute", right: "28px", top: "50%", transform: "translateY(-50%)", width: "46px", height: "46px", borderRadius: "50%", border: "1px solid rgba(255,255,255,.5)", background: "rgba(0,0,0,.28)", color: "#fff", fontSize: "28px", cursor: "pointer", zIndex: 5 }}>›</button>
-            <div className="hero-dots">
-                {heroSlides.map((_, i) => (
-                    <button key={i} type="button" aria-label={`Banner ${i + 1}`} onClick={() => setHeroIndex(i)}
-                            style={{ width: i === heroIndex ? "30px" : "9px", height: "9px", borderRadius: "999px", border: "none", padding: 0, margin: "0 4px", cursor: "pointer", background: i === heroIndex ? "#fff" : "rgba(255,255,255,.55)", transition: "all .25s ease" }} />
-                ))}
-            </div>
-            <style>{`@keyframes heroFade{from{opacity:.55;transform:scale(1.015)}to{opacity:1;transform:scale(1)}}@keyframes heroContentFade{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}`}</style>
+            <div className="fx-hero-edge" aria-hidden="true"></div>
         </section>
-        <section className="service-section">
-            <div className="container service-grid">
-                {dichVu.map((i) => (
-                    <div className="service-card" key={i.title}>
-                        <div className="service-card-icon">{i.icon}</div>
-                        <div><strong>{i.title}</strong><p>{i.desc}</p></div>
+
+        <div className="fx-ticker" aria-hidden="true">
+            <div className="fx-ticker-track">
+                {[0, 1].map((k) => (
+                    <div className="fx-ticker-set" key={k}>
+                        {tickerItems.map((t) => (<span key={`${k}-${t}`}>{t}<i></i></span>))}
                     </div>
                 ))}
             </div>
+        </div>
+
+        <section className="fx-services">
+            <div className="container fx-svc-grid">
+                {dichVu.map((i, idx) => {
+                    const Icon = dichVuIcon[idx % dichVuIcon.length];
+                    return (
+                        <div className="fx-svc" key={i.title}>
+                            <span className="fx-svc-ico"><Icon width={24} height={24} /></span>
+                            <div><strong>{i.title}</strong><p>{i.desc}</p></div>
+                        </div>
+                    );
+                })}
+            </div>
         </section>
-        <section className="section">
+
+        <section className="fx-section">
             <div className="container">
-                <div className="section-header">
+                <div className="fx-sec-head">
                     <div>
-                        <span className="section-label">DANH MỤC NỔI BẬT</span>
                         <h2>Giày nam theo phong cách</h2>
+                        <p>Danh mục nổi bật</p>
                     </div>
-                    <button className="view-all" onClick={() => setPage("products")}>Xem tất cả →</button>
+                    <button type="button" className="fx-viewall" onClick={() => setPage("products")}>Xem tất cả<Ic.arrow width={18} height={18} /></button>
                 </div>
-                <div className="category-grid">
-                    {(danhMucList.length > 0
-                            ? danhMucList.slice(0, 4).map((dm, i) => ({
-                                ten: dm.tenDanhMuc,
-                                moTa: dm.moTa || danhMuc[i % danhMuc.length].moTa,
-                                // Ưu tiên ảnh local thay vì URL hinhAnh cũ đang bị lỗi.
-                                anh: danhMuc[i % danhMuc.length].anh,
-                            }))
-                            : danhMuc
-                    ).map((it) => (
-                        <div className="category-card" key={it.ten} onClick={() => chonDanhMuc(it.ten)} style={{ cursor: "pointer" }}>
-                            <img src={it.anh} alt={it.ten} />
-                            <div className="category-overlay"></div>
-                            <div className="category-info">
-                                <h3>{it.ten}</h3>
-                                <p>{it.moTa}</p>
-                                <button onClick={(e) => { e.stopPropagation(); chonDanhMuc(it.ten); }}>→</button>
-                            </div>
-                        </div>
+                <div className="fx-cat-grid">
+                    {danhMucHienThi.map((it) => (
+                        <button type="button" className="fx-cat fx-tilt" key={it.ten} onClick={() => chonDanhMuc(it.ten)}>
+                            <img src={it.anh} alt="" loading="lazy" />
+                            <span className="fx-cat-shade"></span>
+                            <span className="fx-glare"></span>
+                            <span className="fx-cat-info">
+                                <strong>{it.ten}</strong>
+                                <small>{it.moTa}</small>
+                            </span>
+                            <span className="fx-cat-go"><Ic.arrow width={20} height={20} /></span>
+                        </button>
                     ))}
                 </div>
             </div>
         </section>
-        <section className="section products-section">
+
+        <section className="fx-section fx-section-tint">
             <div className="container">
-                <div className="section-header">
+                <div className="fx-sec-head">
                     <div>
-                        <span className="section-label">SẢN PHẨM NỔI BẬT</span>
                         <h2>Top sản phẩm bán chạy</h2>
+                        <p>Sản phẩm nổi bật</p>
                     </div>
-                    <button className="view-all" onClick={() => setPage("products")}>Xem tất cả →</button>
+                    <button type="button" className="fx-viewall" onClick={() => setPage("products")}>Xem tất cả<Ic.arrow width={18} height={18} /></button>
                 </div>
                 {loading ? <Loading /> : (
-                    <div className="product-grid">
+                    <div className="fx-grid">
                         {sanPhams.slice(0, 4).map((sp, index) => (
                             <ProductCard key={sp.id} sanPham={sp} index={index}
                                          xemSanPham={xemSanPham} themVaoGio={themVaoGio}
@@ -2106,45 +2077,51 @@ function Home({ sanPhams, loading, xemSanPham, themVaoGio, setPage,
                 )}
             </div>
         </section>
-        <section className="container promotion-section">
-            <div className="promotion-main">
-                <img src="https://images.unsplash.com/photo-1600185365483-26d7a4cc7519?auto=format&fit=crop&w=1400&q=85" alt="KM" />
-                <div className="promotion-overlay"></div>
-                <div className="promotion-content">
-                    <span>KHUYẾN MÃI ĐẶC BIỆT</span>
-                    <h2>Giảm đến <b>50%</b></h2>
+
+        <section className="container fx-promo">
+            <div className="fx-promo-main">
+                <img src="https://images.unsplash.com/photo-1600185365483-26d7a4cc7519?auto=format&fit=crop&w=1400&q=85" alt="" loading="lazy" />
+                <div className="fx-promo-shade"></div>
+                <div className="fx-promo-content">
+                    <span className="fx-promo-tag">Khuyến mãi đặc biệt</span>
+                    <h2>Giảm đến <b><CountUp to={50} suffix="%" /></b></h2>
                     <p>Săn ngay những mẫu giày hot nhất tại FShop.</p>
-                    <button onClick={() => setPage("products")}>Xem ngay →</button>
+                    <button type="button" className="fx-cta fx-ripple" onClick={() => setPage("products")}><span>Xem ngay</span><Ic.arrow width={20} height={20} /></button>
                 </div>
             </div>
-            <div className="promotion-small">
-                <img src="https://images.unsplash.com/photo-1608231387042-66d1773070a5?auto=format&fit=crop&w=900&q=85" alt="BST" />
-                <div>
-                    <span>BỘ SƯU TẬP MỚI</span>
+            <div className="fx-promo-small">
+                <img src="https://images.unsplash.com/photo-1608231387042-66d1773070a5?auto=format&fit=crop&w=900&q=85" alt="" loading="lazy" />
+                <div className="fx-promo-shade"></div>
+                <div className="fx-promo-content">
+                    <span className="fx-promo-tag">Bộ sưu tập mới</span>
                     <h3>Thiết kế hiện đại</h3>
                     <p>Phong cách trẻ trung</p>
-                    <button onClick={() => setPage("products")}>Khám phá →</button>
+                    <button type="button" className="fx-link-btn" onClick={() => setPage("products")}>Khám phá<Ic.arrow width={17} height={17} /></button>
                 </div>
             </div>
-            <div className="promotion-small">
-                <img src="https://images.unsplash.com/photo-1552346154-21d32810aba3?auto=format&fit=crop&w=900&q=85" alt="FS" />
-                <div>
-                    <span>FREESHIP TOÀN QUỐC</span>
+            <div className="fx-promo-small">
+                <img src="https://images.unsplash.com/photo-1552346154-21d32810aba3?auto=format&fit=crop&w=900&q=85" alt="" loading="lazy" />
+                <div className="fx-promo-shade"></div>
+                <div className="fx-promo-content">
+                    <span className="fx-promo-tag">Freeship toàn quốc</span>
                     <h3>Đơn từ 500.000đ</h3>
-                    <button onClick={() => setPage("products")}>Mua ngay →</button>
+                    <button type="button" className="fx-link-btn" onClick={() => setPage("products")}>Mua ngay<Ic.arrow width={17} height={17} /></button>
                 </div>
             </div>
         </section>
-        <section className="brand-section">
+
+        <section className="fx-brands">
             <div className="container">
-                <div className="brand-header"><span className="section-label">THƯƠNG HIỆU NỔI BẬT</span></div>
-                <div className="brand-grid">
+                <div className="fx-sec-head fx-sec-head-center">
+                    <div><h2>Thương hiệu nổi bật</h2></div>
+                </div>
+                <div className="fx-brand-grid">
                     {(thuongHieuList.length > 0 ? thuongHieuList : thuongHieu.map((t) => ({ id: t, tenThuongHieu: t }))).map((b) => {
                         const t = String(b.tenThuongHieu || "").trim().toLowerCase() === "post" ? "Adidas" : b.tenThuongHieu;
                         return (
-                            <div className="brand-card" key={b.id} onClick={() => chonThuongHieu(b.tenThuongHieu)} style={{ cursor: "pointer" }}>
-                                {b.hinhAnh ? <img src={anhUrl(b.hinhAnh)} alt={t} style={{ maxWidth: "80%", maxHeight: "44px", objectFit: "contain" }} /> : t}
-                            </div>
+                            <button type="button" className="fx-brand-card" key={b.id} onClick={() => chonThuongHieu(b.tenThuongHieu)} title={t}>
+                                {b.hinhAnh ? <img src={anhUrl(b.hinhAnh)} alt={t} loading="lazy" /> : <span>{t}</span>}
+                            </button>
                         );
                     })}
                 </div>
@@ -2185,42 +2162,45 @@ function ProductCard({ sanPham, index, xemSanPham, selectedColor = "", selectedS
     // ⭐ KIỂM TRA TRẠNG THÁI SẢN PHẨM
     const isNgungHoatDong = !isHoatDong(sanPham.trangThai);
 
+    const giamText = coSale
+        ? (String(kmInfo.km.loaiGiam).toUpperCase() === "PHAN_TRAM" ? `-${kmInfo.km.giaTriGiam}%` : `-${formatGia(kmInfo.km.giaTriGiam)}`)
+        : "";
+
     return (
-        <article className={`product-card ${isNgungHoatDong ? "sold-out" : ""}`} style={{ opacity: isNgungHoatDong ? 0.6 : 1 }}>
-            <div className="product-image" onClick={() => xemSanPham(sanPham)}>
+        <article className={`fx-card fx-tilt fx-tilt-soft${isNgungHoatDong ? " is-off" : ""}`}>
+            <div className="fx-card-media" onClick={() => xemSanPham(sanPham)}>
                 <img src={anh} alt={sanPham.tenSanPham} loading="lazy"
                      onError={(e) => anhSanPhamLoi(e, sanPham)} />
+                <span className="fx-glare"></span>
 
-                {index === 0 && <span className="best-seller-badge">🔥 Bán chạy</span>}
+                <div className="fx-flags">
+                    {index === 0 && <span className="fx-flag hot"><Ic.flame width={13} height={13} />Bán chạy</span>}
+                    {coSale && <span className="fx-flag sale">{giamText}</span>}
+                </div>
 
                 {/* ⭐ Hiển thị nhãn Ngừng kinh doanh nếu sản phẩm ngừng hoạt động */}
-                {isNgungHoatDong && <div className="sold-out-overlay">NGỪNG KINH DOANH</div>}
+                {isNgungHoatDong && <div className="fx-off">NGỪNG KINH DOANH</div>}
 
-                <button type="button" className={`favorite ${isFavorite ? "active" : ""}`}
+                <button type="button" className={`fx-fav${isFavorite ? " on" : ""}`}
                         onClick={(e) => { e.stopPropagation(); toggleYeuThich(sanPham.id); }}
-                        aria-label={isFavorite ? "Bỏ" : "Thêm"} title={isFavorite ? "Bỏ yêu thích" : "Thêm yêu thích"}>
-                    {isFavorite ? "♥" : "♡"}
+                        aria-pressed={isFavorite}
+                        aria-label={isFavorite ? "Bỏ yêu thích" : "Thêm yêu thích"} title={isFavorite ? "Bỏ yêu thích" : "Thêm yêu thích"}>
+                    {isFavorite ? <Ic.heartFill width={18} height={18} /> : <Ic.heart width={18} height={18} />}
+                </button>
+
+                <button type="button" className="fx-quick fx-ripple" onClick={(e) => { e.stopPropagation(); xemSanPham(sanPham); }}>
+                    <Ic.eye width={18} height={18} />Xem chi tiết
                 </button>
             </div>
-            <div className="product-content">
-                <div className="product-brand">{sanPham.thuongHieu?.tenThuongHieu || "FShop"}</div>
-                <h3>{sanPham.tenSanPham}</h3>
-                <div className="rating">
-                    <RatingBadge sanPhamId={sanPham.id} /><i>|</i><small>Đã bán {sT}</small>
+            <div className="fx-card-body">
+                <span className="fx-card-brand">{sanPham.thuongHieu?.tenThuongHieu || "FShop"}</span>
+                <h3 title={sanPham.tenSanPham} onClick={() => xemSanPham(sanPham)}>{sanPham.tenSanPham}</h3>
+                <div className="fx-card-meta">
+                    <RatingBadge sanPhamId={sanPham.id} /><i></i><small>Đã bán {sT}</small>
                 </div>
-                <div className="price-row">
-                    <strong style={{ color: coSale ? "#e53935" : "" }}>{formatGia(gia)}</strong>
-                    {coSale && <span style={{ textDecoration: "line-through", color: "#999", fontSize: "13px", marginLeft: "8px" }}>{formatGia(giaGoc)}</span>}
-                    {coSale && (
-                        <span style={{ background: "#e53935", color: "#fff", fontSize: "11px", padding: "2px 6px", borderRadius: "4px", marginLeft: "6px", fontWeight: "600" }}>
-                            -{String(kmInfo.km.loaiGiam).toUpperCase() === "PHAN_TRAM"
-                            ? `${kmInfo.km.giaTriGiam}%`
-                            : formatGia(kmInfo.km.giaTriGiam)}
-                        </span>
-                    )}
-                </div>
-                <div className="product-buttons">
-                    <button type="button" className="detail-button" onClick={() => xemSanPham(sanPham)}>◉&nbsp; Xem chi tiết</button>
+                <div className="fx-price">
+                    <strong className={coSale ? "is-sale" : ""}>{formatGia(gia)}</strong>
+                    {coSale && <del>{formatGia(giaGoc)}</del>}
                 </div>
             </div>
         </article>
@@ -2453,7 +2433,7 @@ function ProductList({ sanPhams, loading, search, setSearch, xemSanPham, themVao
                                 <button type="button" className="reset-result-button" onClick={clearFilters}>Xóa bộ lọc</button>
                             </div>
                         ) : (
-                            <div className="product-grid list-grid">
+                            <div className="product-grid list-grid fx-grid">
                                 {products.map((sp, index) => (
                                     <ProductCard key={sp.id} sanPham={sp} index={index}
                                                  xemSanPham={xemSanPham} themVaoGio={themVaoGio}
@@ -2623,6 +2603,9 @@ function ProductDetail({ sanPham, themVaoGio, setPage, khuyenMaiActive = null, s
 
         const daThem = await themVaoGio(sanPham, selectedVariant, sl,
             isBuyNow ? { skipConfirm: true, replaceQty: true } : {});
+        if (daThem && !isBuyNow) {
+            bayVaoGio(document.querySelector(".detail-gallery img"));
+        }
         if (daThem && isBuyNow) {
             // Mua ngay: chỉ chọn đúng sản phẩm này rồi vào thẳng trang thanh toán
             setSelectedVariantIds([selectedVariant.id]);
@@ -5233,9 +5216,18 @@ function SePayDemoPayment({ hoaDonId, maHoaDon, soTien, hanThanhToan, onHome }) 
 
 function Loading() {
     return (
-        <div className="loading">
-            <div className="loading-spinner"></div>
-            <p>Đang tải sản phẩm...</p>
+        <div className="fx-skel-wrap" role="status" aria-live="polite">
+            <div className="fx-grid">
+                {Array.from({ length: 4 }).map((_, i) => (
+                    <div className="fx-skel" key={i} aria-hidden="true">
+                        <div className="fx-skel-img"></div>
+                        <div className="fx-skel-line w40"></div>
+                        <div className="fx-skel-line w90"></div>
+                        <div className="fx-skel-line w60"></div>
+                    </div>
+                ))}
+            </div>
+            <span className="fx-sr">Đang tải sản phẩm...</span>
         </div>
     );
 }
@@ -6081,44 +6073,47 @@ function OrderHistory({ taiKhoan, setPage, onRequestReturn }) {
 }
 
 function Footer({ setPage }) {
+    const lenTrang = (p) => { setPage(p); window.scrollTo({ top: 0, behavior: "smooth" }); };
     return (
-        <footer className="footer">
-            <div className="container footer-grid">
-                <div className="footer-company">
-                    <div className="footer-logo">
-                        <div className="logo-box">F</div>
+        <footer className="fx-footer">
+            <div className="fx-footer-glow" aria-hidden="true"></div>
+            <div className="fx-footer-mark" aria-hidden="true">FShop</div>
+            <div className="container fx-footer-grid">
+                <div className="fx-footer-company">
+                    <div className="fx-footer-logo">
+                        <span className="fx-brand-mark"><b>F</b></span>
                         <div>
-                            <div className="logo-name">FShop</div>
-                            <div className="logo-sub">Giày nam chính hãng</div>
+                            <div className="fx-footer-name">FShop</div>
+                            <div className="fx-footer-sub">Giày nam chính hãng</div>
                         </div>
                     </div>
                     <p>FShop - Shop giày nam uy tín, chất lượng, giá tốt. Đồng hành cùng phong cách của bạn.</p>
-                    <div className="socials"><span>f</span><span>◎</span><span>▶</span><span>♪</span></div>
+                    <div className="fx-socials"><span>f</span><span>◎</span><span>▶</span><span>♪</span></div>
                 </div>
-                <div className="footer-column">
-                    <h4>VỀ FSHOP</h4>
+                <div className="fx-footer-col">
+                    <h4>Về FShop</h4>
                     <a>Giới thiệu</a><a>Chính sách mua hàng</a><a>Chính sách hoàn hàng</a>
-                    <a onClick={() => { setPage("contact"); window.scrollTo({ top: 0, behavior: "smooth" }); }} style={{ cursor: "pointer" }}>Liên hệ</a>
+                    <a role="button" tabIndex={0} onClick={() => lenTrang("contact")} onKeyDown={(e) => { if (e.key === "Enter") lenTrang("contact"); }}>Liên hệ</a>
                 </div>
-                <div className="footer-column">
-                    <h4>HỖ TRỢ</h4>
+                <div className="fx-footer-col">
+                    <h4>Hỗ trợ</h4>
                     <a>Hướng dẫn mua hàng</a><a>Thanh toán</a><a>Vận chuyển</a><a>Bảo hành</a>
                 </div>
-                <div className="footer-column">
-                    <h4>LIÊN HỆ</h4>
+                <div className="fx-footer-col">
+                    <h4>Liên hệ</h4>
                     <p>☎ 0123 456 789</p><p>✉ support@fshop.vn</p><p>📍 Việt Nam</p>
                 </div>
-                <div className="footer-column newsletter">
-                    <h4>ĐĂNG KÝ NHẬN TIN</h4>
+                <div className="fx-footer-col fx-newsletter">
+                    <h4>Đăng ký nhận tin</h4>
                     <p>Nhận thông tin khuyến mãi mới nhất</p>
-                    <div className="newsletter-box">
-                        <input type="email" placeholder="Nhập email của bạn" />
-                        <button>→</button>
+                    <div className="fx-news-box">
+                        <input type="email" placeholder="Nhập email của bạn" aria-label="Email nhận tin" />
+                        <button type="button" aria-label="Đăng ký" className="fx-ripple"><Ic.arrow width={20} height={20} /></button>
                     </div>
                 </div>
             </div>
-            <div className="footer-bottom">
-                <div className="container footer-bottom-inner">
+            <div className="fx-footer-bottom">
+                <div className="container fx-footer-bottom-in">
                     <span>© 2026 FShop. All rights reserved.</span>
                     <span>Thanh toán: VISA · MASTER · NAPAS</span>
                 </div>
@@ -6233,6 +6228,7 @@ function catVienAnh(img) {
 }
 
 function App() {
+    useSiteFx();
     useEffect(() => {
         const khiTaiAnh = (e) => { if (e.target instanceof HTMLImageElement) catVienAnh(e.target); };
         document.addEventListener("load", khiTaiAnh, true);
@@ -6243,6 +6239,7 @@ function App() {
     return (
         <Suspense fallback={<div className="page-loading" style={{ padding: 40, textAlign: "center" }}>Đang tải…</div>}>
             <AppInner />
+            <FxChrome />
         </Suspense>
     );
 }
