@@ -61,6 +61,19 @@ export function useSiteFx() {
         /* ---------- Cuộn tới đâu hiện tới đó ---------- */
         let io = null;
         if ("IntersectionObserver" in window) {
+            // Dự phòng cho F5 / trình duyệt khôi phục vị trí cuộn: các phần tử đang
+            // nằm trong hoặc sát màn hình phải hiện ngay, không bị kẹt opacity: 0.
+            const revealVisible = () => {
+                const viewportH = window.innerHeight || document.documentElement.clientHeight;
+                document.querySelectorAll(".fx-reveal:not(.fx-in)").forEach((el) => {
+                    const rect = el.getBoundingClientRect();
+                    if (rect.top < viewportH + 180 && rect.bottom > -180) {
+                        el.classList.add("fx-in");
+                        if (io) io.unobserve(el);
+                    }
+                });
+            };
+
             io = new IntersectionObserver(
                 (entries) => {
                     entries.forEach((en) => {
@@ -70,7 +83,8 @@ export function useSiteFx() {
                         }
                     });
                 },
-                { threshold: 0.12, rootMargin: "0px 0px -6% 0px" }
+                // Nạp hiệu ứng sớm hơn một chút để tránh vùng trắng khi vừa F5.
+                { threshold: 0.01, rootMargin: "220px 0px 220px 0px" }
             );
             const scan = () => {
                 document.querySelectorAll(REVEAL_SELECTORS).forEach((el) => {
@@ -82,6 +96,8 @@ export function useSiteFx() {
                     el.classList.add("fx-reveal");
                     io.observe(el);
                 });
+                // Đo lại sau khi trình duyệt đã bố trí layout, đặc biệt sau F5.
+                requestAnimationFrame(revealVisible);
             };
             scan();
             let raf = 0;
@@ -89,9 +105,16 @@ export function useSiteFx() {
                 cancelAnimationFrame(raf);
                 raf = requestAnimationFrame(scan);
             });
+            const onPageShow = () => requestAnimationFrame(() => requestAnimationFrame(revealVisible));
+            window.addEventListener("pageshow", onPageShow);
+            window.addEventListener("resize", revealVisible, { passive: true });
+            const fallbackTimer = window.setTimeout(revealVisible, 700);
             mo.observe(document.body, { childList: true, subtree: true });
             cleanups.push(() => {
                 cancelAnimationFrame(raf);
+                window.clearTimeout(fallbackTimer);
+                window.removeEventListener("pageshow", onPageShow);
+                window.removeEventListener("resize", revealVisible);
                 mo.disconnect();
                 io.disconnect();
             });
