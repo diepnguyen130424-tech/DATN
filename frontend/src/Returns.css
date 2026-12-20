@@ -1,4 +1,3 @@
-/* Returns.jsx - giao diện hoàn hàng FShop */
 .returns-page {
     width: min(1380px, calc(100% - 40px));
     margin: 32px auto 60px;
@@ -127,4 +126,17 @@
     .return-progress-card { padding: 15px; }
     .return-progress-heading { align-items: flex-start; flex-direction: column; }
     .return-progress-track { min-width: 670px; }
+}
+.returns-admin-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.returns-admin-actions .returns-btn {
+    min-width: 76px;
+}
+@media (max-width: 600px) {
+    .returns-admin-actions {
+        flex-wrap: wrap;
+    }
 }

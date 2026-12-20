@@ -1202,34 +1202,7 @@ export default function Returns({
                                                     Xem chi tiết
                                                 </button>
 
-                                                <select
-                                                    aria-label="Cập nhật trạng thái"
-                                                    defaultValue=""
-                                                    onChange={(e) => {
-                                                        if (e.target.value) {
-                                                            changeStatus(
-                                                                r,
-                                                                e.target.value
-                                                            );
-                                                        }
-                                                    }}
-                                                >
-                                                    <option
-                                                        value=""
-                                                        disabled
-                                                    >
-                                                        Cập nhật
-                                                    </option>
 
-                                                    {availableNextStatuses(r.trangThai).map((k) => (
-                                                        <option
-                                                            key={k}
-                                                            value={k}
-                                                        >
-                                                            {statusText[k]}
-                                                        </option>
-                                                    ))}
-                                                </select>
                                             </div>
                                         </td>
                                     </tr>
@@ -1655,34 +1628,24 @@ export default function Returns({
                                             flexWrap: "wrap",
                                         }}
                                     >
-                                        <select
-                                            aria-label="Cập nhật trạng thái yêu cầu đang xem"
-                                            defaultValue=""
-                                            onChange={async (e) => {
-                                                const next = e.target.value;
-
-                                                if (next) {
-                                                    const updated = await changeStatus(d, next);
+                                        {availableNextStatuses(d.trangThai).length === 0 && (
+                                            <span style={{ alignSelf: "center", color: "#667085", fontSize: 13 }}>
+                                                Yêu cầu đã kết thúc, không còn thao tác cập nhật.
+                                            </span>
+                                        )}
+                                        {availableNextStatuses(d.trangThai).map((nextStatus) => (
+                                            <button
+                                                key={nextStatus}
+                                                type="button"
+                                                className={`returns-btn ${nextStatus === "TU_CHOI" ? "" : "primary"}`}
+                                                onClick={async () => {
+                                                    const updated = await changeStatus(d, nextStatus);
                                                     if (updated) setDetailRequest(updated);
-                                                    e.target.value = "";
-                                                }
-                                            }}
-                                            style={{
-                                                padding: "10px 12px",
-                                                border: "1px solid #d0d5dd",
-                                                borderRadius: 8,
-                                            }}
-                                        >
-                                            <option value="" disabled>
-                                                Cập nhật trạng thái
-                                            </option>
-
-                                            {availableNextStatuses(d.trangThai).map((k) => (
-                                                <option key={k} value={k}>
-                                                    {statusText[k]}
-                                                </option>
-                                            ))}
-                                        </select>
+                                                }}
+                                            >
+                                                {statusText[nextStatus]}
+                                            </button>
+                                        ))}
 
                                         <button
                                             type="button"
@@ -1691,7 +1654,7 @@ export default function Returns({
                                                 setDetailRequest(null)
                                             }
                                         >
-                                            Hoàn tất
+                                            Đóng
                                         </button>
                                     </div>
                                 </div>
