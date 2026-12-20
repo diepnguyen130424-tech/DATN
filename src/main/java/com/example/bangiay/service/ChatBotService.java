@@ -1,11 +1,16 @@
 package com.example.bangiay.service;
 
+import com.example.bangiay.entity.ChuongTrinhGiamGia;
 import com.example.bangiay.entity.HoaDon;
+import com.example.bangiay.entity.MaGiamGia;
 import com.example.bangiay.entity.SanPham;
 import com.example.bangiay.entity.SanPhamChiTiet;
+import com.example.bangiay.repository.ChuongTrinhGiamGiaRepository;
 import com.example.bangiay.repository.HoaDonRepository;
+import com.example.bangiay.repository.MaGiamGiaRepository;
 import com.example.bangiay.repository.SanPhamChiTietRepository;
 import com.example.bangiay.repository.SanPhamRepository;
+import com.example.bangiay.service.AiChatService.AiYeuCau;
 import com.example.bangiay.service.ChatBotEngine.BienThe;
 import com.example.bangiay.service.ChatBotEngine.DonHangIdx;
 import com.example.bangiay.service.ChatBotEngine.KetQuaBot;
@@ -13,15 +18,22 @@ import com.example.bangiay.service.ChatBotEngine.LichSu;
 import com.example.bangiay.service.ChatBotEngine.SanPhamIdx;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
-import java.text.Normalizer;
+import java.time.LocalDateTime;
 import java.util.*;
 
 /**
- * Bot hybrid: rule-based {@link ChatBotEngine} chạy trước,
- * chỉ gọi {@link AiChatService} khi Engine "không hiểu" hoặc câu hỏi tư vấn mở.
- * LLM lỗi / timeout → fallback rule-based.
+ * Bot "AI-first": {@link AiChatService} (Gemini) trả lời mọi câu hỏi dựa trên dữ liệu thật của shop
+ * (sản phẩm, tồn kho, khuyến mãi, đơn hàng của chính khách, chính sách) nên đúng với điều khách hỏi.
+ *
+ * <p>{@link ChatBotEngine} (rule-based) vẫn chạy trước để:
+ * <ul>
+ *   <li>nhận ra yêu cầu gặp nhân viên;</li>
+ *   <li>cung cấp "kết quả tra cứu nhanh" (tra đơn, gợi ý size theo cm, lọc theo giá/màu...) làm dữ kiện cho AI;</li>
+ *   <li>làm phương án dự phòng khi AI chưa cấu hình, hết quota, timeout hoặc lỗi — khách vẫn luôn có câu trả lời.</li>
+ * </ul>
  */
 @Service
 public class ChatBotService {
@@ -31,26 +43,37 @@ public class ChatBotService {
     public static final String TIN_CHUYEN_NHAN_VIEN = ChatBotEngine.TIN_CHUYEN_NHAN_VIEN;
     public static final String LOI_CHAO = ChatBotEngine.LOI_CHAO;
 
-    private static final String MO_DAU_KHONG_HIEU = "Xin lỗi, mình chưa hiểu rõ câu hỏi này";
     private static final long CACHE_MS = 60_000L;
+    private static final int MAX_KHUYEN_MAI = 8;
 
     private final SanPhamRepository sanPhamRepository;
     private final SanPhamChiTietRepository sanPhamChiTietRepository;
     private final HoaDonRepository hoaDonRepository;
+    private final MaGiamGiaRepository maGiamGiaRepository;
+    private final ChuongTrinhGiamGiaRepository chuongTrinhGiamGiaRepository;
     private final AiChatService aiChatService;
     private final ChatBotEngine engine;
+    private final int maxSanPhamContext;
 
     private volatile List<SanPhamIdx> chiMuc = List.of();
     private volatile long chiMucLuc = 0L;
+    private volatile String khuyenMai = "";
+    private volatile long khuyenMaiLuc = 0L;
 
     public ChatBotService(SanPhamRepository sanPhamRepository,
                           SanPhamChiTietRepository sanPhamChiTietRepository,
                           HoaDonRepository hoaDonRepository,
-                          AiChatService aiChatService) {
+                          MaGiamGiaRepository maGiamGiaRepository,
+                          ChuongTrinhGiamGiaRepository chuongTrinhGiamGiaRepository,
+                          AiChatService aiChatService,
+                          @Value("${chat.ai.max-products:12}") int maxSanPhamContext) {
         this.sanPhamRepository = sanPhamRepository;
         this.sanPhamChiTietRepository = sanPhamChiTietRepository;
         this.hoaDonRepository = hoaDonRepository;
+        this.maGiamGiaRepository = maGiamGiaRepository;
+        this.chuongTrinhGiamGiaRepository = chuongTrinhGiamGiaRepository;
         this.aiChatService = aiChatService;
+        this.maxSanPhamContext = Math.max(4, Math.min(30, maxSanPhamContext));
         this.engine = new ChatBotEngine(new ChatBotEngine.Nguon() {
             @Override
             public List<SanPhamIdx> sanPhams() {
@@ -87,121 +110,117 @@ public class ChatBotService {
     public KetQuaBot traLoiDayDu(String noiDung, Long khachHangId, String tenKhach, List<LichSu> lichSu) {
         KetQuaBot kqRule = engine.traLoiDayDu(noiDung, khachHangId, tenKhach, lichSu);
 
-        if (kqRule.noiDung() != null && kqRule.noiDung().equals(TIN_CHUYEN_NHAN_VIEN)) {
+        // Gặp nhân viên: luôn do rule quyết định (kèm đổi chế độ ở ChatService)
+        if (TIN_CHUYEN_NHAN_VIEN.equals(kqRule.noiDung())) {
             return kqRule;
         }
-
-        if (!canDungAi(kqRule, noiDung)) {
-            return kqRule;
-        }
-
         if (!aiChatService.isAvailable()) {
             return kqRule;
         }
 
         try {
-            List<SanPhamIdx> contextSp = chonSanPhamContext(noiDung, kqRule);
-            KetQuaBot kqAi = aiChatService.tuVan(noiDung, tenKhach, lichSu, contextSp);
-            if (kqAi.sanPhams().isEmpty() && !kqRule.sanPhams().isEmpty()) {
-                return KetQuaBot.of(kqAi.noiDung(), kqRule.sanPhams());
+            List<SanPhamIdx> contextSp = ChatContextBuilder.chonSanPham(
+                    noiDung, lichSu, kqRule.sanPhams(), layChiMuc(), maxSanPhamContext);
+
+            List<DonHangIdx> don = List.of();
+            if (khachHangId != null && lienQuanDonHang(noiDung)) {
+                don = layDonCuaKhach(khachHangId, 5);
             }
-            return kqAi;
+
+            String goiY = ChatContextBuilder.goiYHuuIch(kqRule.noiDung()) ? kqRule.noiDung() : null;
+            String nguCanh = ChatContextBuilder.nguCanh(khachHangId != null, don, contextSp, goiY);
+            String kienThuc = ChatContextBuilder.kienThuc(layKhuyenMai());
+
+            return aiChatService.traLoi(new AiYeuCau(
+                    noiDung, tenKhach, lichSu, contextSp, kienThuc, nguCanh));
         } catch (AiChatService.AiChatException e) {
-            log.warn("[ChatBot] AI fallback → rule-based: {}", e.getMessage());
+            log.warn("[ChatBot] AI không dùng được → rule-based: {}", e.getMessage());
             return kqRule;
         } catch (Exception e) {
-            log.warn("[ChatBot] AI lỗi bất ngờ → rule-based: {}", e.getMessage());
+            log.warn("[ChatBot] AI lỗi bất ngờ → rule-based", e);
             return kqRule;
         }
     }
 
-    private boolean canDungAi(KetQuaBot kq, String noiDung) {
-        String nd = kq.noiDung() == null ? "" : kq.noiDung().trim();
-        if (nd.startsWith(MO_DAU_KHONG_HIEU)) return true;
-
-        if (nd.startsWith("Bạn muốn tìm loại giày nào")
-                || nd.startsWith("Bạn cho mình biết tên hoặc thương hiệu")
-                || nd.startsWith("Mình thấy bạn đang quan tâm tới")) {
-            return true;
+    /** Tra các sản phẩm theo id (giữ thứ tự id truyền vào) — dùng để dựng lại thẻ sản phẩm của tin đã lưu. */
+    public List<SanPhamIdx> sanPhamTheoIds(Collection<Long> ids) {
+        if (ids == null || ids.isEmpty()) return List.of();
+        Map<Long, SanPhamIdx> theoId = new HashMap<>();
+        for (SanPhamIdx sp : layChiMuc()) theoId.put(sp.id, sp);
+        List<SanPhamIdx> kq = new ArrayList<>();
+        for (Long id : ids) {
+            SanPhamIdx sp = theoId.get(id);
+            if (sp != null) kq.add(sp);
         }
-
-        String s = chuanHoa(noiDung);
-        boolean tuVanMo = coCum(s,
-                "tu van", "nen mua", "goi y", "phu hop", "hop voi",
-                "nen chon", "nen lay", "so sanh", "khac gi", "the nao",
-                "cho nguoi", "di hoc", "di lam", "chay bo", "da bong",
-                "phoi do", "mac gi", "style");
-        return tuVanMo && kq.sanPhams().isEmpty();
+        return kq;
     }
 
-    private List<SanPhamIdx> chonSanPhamContext(String noiDung, KetQuaBot kqRule) {
-        String s = chuanHoa(noiDung);
-        boolean datNhat = coCum(s, "dat nhat", "gia cao nhat", "cao nhat", "mac nhat",
-                "dat tien", "cao cap nhat", "loai nao dat", "giay dat");
-        boolean reNhat = coCum(s, "re nhat", "gia re nhat", "thap nhat", "gia thap",
-                "loai nao re", "giay re");
-
-        List<SanPhamIdx> all = layChiMuc();
-        if (datNhat && !all.isEmpty()) {
-            return all.stream()
-                    .sorted(Comparator
-                            .comparing((SanPhamIdx sp) -> sp.tonTong > 0 ? 0 : 1)
-                            .thenComparing((SanPhamIdx sp) -> sp.giaMax == null
-                                    ? java.math.BigDecimal.ZERO : sp.giaMax).reversed())
-                    .limit(8)
-                    .toList();
-        }
-        if (reNhat && !all.isEmpty()) {
-            return all.stream()
-                    .sorted(Comparator
-                            .comparing((SanPhamIdx sp) -> sp.tonTong > 0 ? 0 : 1)
-                            .thenComparing(sp -> sp.giaMin == null
-                                    ? java.math.BigDecimal.valueOf(Long.MAX_VALUE) : sp.giaMin))
-                    .limit(8)
-                    .toList();
-        }
-
-        if (kqRule.sanPhams() != null && !kqRule.sanPhams().isEmpty()) {
-            return kqRule.sanPhams().stream().limit(8).toList();
-        }
-        if (all.isEmpty()) return List.of();
-
-        List<SanPhamIdx> scored = new ArrayList<>();
-        for (SanPhamIdx sp : all) {
-            String ten = chuanHoa(sp.ten + " " + sp.hang + " " + sp.danhMuc);
-            int hit = 0;
-            for (String t : s.split("\\s+")) {
-                if (t.length() >= 3 && ten.contains(t)) hit++;
-            }
-            if (hit > 0) scored.add(sp);
-        }
-        if (!scored.isEmpty()) {
-            return scored.stream().limit(8).toList();
-        }
-        return all.stream()
-                .filter(sp -> sp.tonTong > 0)
-                .limit(8)
-                .toList();
-    }
-
-    private static String chuanHoa(String s) {
-        if (s == null) return "";
-        String n = Normalizer.normalize(s, Normalizer.Form.NFD)
-                .replaceAll("\\p{M}+", "")
-                .toLowerCase(Locale.ROOT);
-        return n.replaceAll("[^a-z0-9\\s]", " ").replaceAll("\\s+", " ").trim();
-    }
-
-    private static boolean coCum(String s, String... cum) {
-        for (String c : cum) {
-            if (s.contains(c)) return true;
-        }
-        return false;
+    private static boolean lienQuanDonHang(String noiDung) {
+        String s = ChatBotEngine.chuanHoa(noiDung);
+        return ChatBotEngine.coCum(s, "don hang", "don cua", "ma don", "trang thai", "da dat", "da mua",
+                "toi dau", "huy don", "hoan hang", "hoan tra", "doi tra", "van don", "giao chua")
+                || s.matches(".*\\bhd.*");
     }
 
     public void lamMoiChiMuc() {
         chiMucLuc = 0L;
+        khuyenMaiLuc = 0L;
     }
+
+    /* ====================================================================== */
+    /*                               KHUYẾN MÃI                               */
+    /* ====================================================================== */
+
+    private String layKhuyenMai() {
+        long now = System.currentTimeMillis();
+        if (khuyenMaiLuc != 0L && now - khuyenMaiLuc < CACHE_MS) return khuyenMai;
+        synchronized (this) {
+            if (khuyenMaiLuc != 0L && System.currentTimeMillis() - khuyenMaiLuc < CACHE_MS) return khuyenMai;
+            try {
+                khuyenMai = dungKhuyenMai();
+            } catch (Exception e) {
+                // không có khuyến mãi không được làm hỏng cuộc chat
+                log.warn("[ChatBot] Không đọc được khuyến mãi: {}", e.getMessage());
+                khuyenMai = "";
+            }
+            khuyenMaiLuc = System.currentTimeMillis();
+            return khuyenMai;
+        }
+    }
+
+    private String dungKhuyenMai() {
+        LocalDateTime now = LocalDateTime.now();
+
+        List<ChatContextBuilder.Voucher> vouchers = new ArrayList<>();
+        for (MaGiamGia v : maGiamGiaRepository.findAll()) {
+            if (!"HOAT_DONG".equalsIgnoreCase(v.getTrangThai())) continue;
+            if (v.getNgayBatDau() != null && v.getNgayBatDau().isAfter(now)) continue;
+            if (v.getNgayKetThuc() != null && v.getNgayKetThuc().isBefore(now)) continue;
+            int conLai = (v.getSoLuong() == null ? 0 : v.getSoLuong())
+                    - (v.getSoLuongDaDung() == null ? 0 : v.getSoLuongDaDung());
+            if (conLai <= 0) continue;
+            vouchers.add(new ChatContextBuilder.Voucher(
+                    v.getMaVoucher(), v.getTenVoucher(), v.getLoaiGiam(), v.getGiaTriGiam(),
+                    v.getGiamToiDa(), v.getDonToiThieu(), v.getNgayKetThuc(), v.getHangToiThieu(), conLai));
+            if (vouchers.size() >= MAX_KHUYEN_MAI) break;
+        }
+
+        List<ChatContextBuilder.ChuongTrinh> chuongTrinhs = new ArrayList<>();
+        for (ChuongTrinhGiamGia c : chuongTrinhGiamGiaRepository.findByTrangThai("HOAT_DONG")) {
+            if (c.getNgayBatDau() != null && c.getNgayBatDau().isAfter(now)) continue;
+            if (c.getNgayKetThuc() != null && c.getNgayKetThuc().isBefore(now)) continue;
+            chuongTrinhs.add(new ChatContextBuilder.ChuongTrinh(
+                    c.getTenChuongTrinh(), c.getLoaiGiam(), c.getGiaTriGiam(), c.getPhamViApDung(),
+                    c.getThuongHieu() != null ? c.getThuongHieu().getTenThuongHieu() : null,
+                    c.getNgayKetThuc()));
+            if (chuongTrinhs.size() >= MAX_KHUYEN_MAI) break;
+        }
+        return ChatContextBuilder.moTaKhuyenMai(vouchers, chuongTrinhs);
+    }
+
+    /* ====================================================================== */
+    /*                         CHỈ MỤC SẢN PHẨM / ĐƠN HÀNG                    */
+    /* ====================================================================== */
 
     private List<SanPhamIdx> layChiMuc() {
         long now = System.currentTimeMillis();

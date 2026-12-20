@@ -1684,7 +1684,7 @@ function AppInner() {
             <Footer setPage={setPage} />
 
             {!["QUAN_TRI", "NHAN_VIEN", "NHÂN_VIÊN"].includes(String(taiKhoan?.vaiTro || "").toUpperCase()) && (
-                <Suspense fallback={null}><ChatWidget taiKhoan={taiKhoan} setPage={setPage} /></Suspense>
+                <Suspense fallback={null}><ChatWidget taiKhoan={taiKhoan} setPage={setPage} xemSanPham={xemSanPham} /></Suspense>
             )}
 
             {toast && <div className="toast"><span>✓</span>{toast}</div>}
@@ -3448,12 +3448,24 @@ function Checkout({ gioHang, gioHangId, setPage, setGioHang, setSelectedVariantI
 
     useEffect(() => {
         const addr = newAddress.diaChi.trim();
-        if (!addingAddress || addr.length < 8 || (!provinceErr && !addrWard)) { setNewShip(null); setNewShipLoading(false); return; }
+
+        if (
+            !addingAddress ||
+            addr.length < 8 ||
+            (!provinceErr && !addrWard)
+        ) {
+            setNewShip(null);
+            setNewShipLoading(false);
+            return;
+        }
         let cancelled = false;
         setNewShipLoading(true);
         const t = setTimeout(async () => {
             try {
-                const res = await fetch(`${API}/ship/tinh-phi?diaChi=${encodeURIComponent(addr)}`);
+                const q = addrProvince && addrWard
+                    ? `&tinh=${encodeURIComponent(addrProvince)}&xa=${encodeURIComponent(addrWard)}`
+                    : "";
+                const res = await fetch(`${API}/ship/tinh-phi?diaChi=${encodeURIComponent(addr)}${q}`);
                 if (!res.ok) throw new Error("ship");
                 const data = await res.json();
                 if (!cancelled) {
@@ -3464,7 +3476,14 @@ function Checkout({ gioHang, gioHangId, setPage, setGioHang, setSelectedVariantI
             finally { if (!cancelled) setNewShipLoading(false); }
         }, 200);
         return () => { cancelled = true; clearTimeout(t); };
-    }, [newAddress.diaChi, addingAddress, addrWard, provinceErr]);
+    }, [
+        newAddress.diaChi,
+        addingAddress,
+        addrWard,
+        addrProvince,
+        addrDetail,
+        provinceErr
+    ]);
 
     useEffect(() => {
         const loadCustomerInfo = async () => {

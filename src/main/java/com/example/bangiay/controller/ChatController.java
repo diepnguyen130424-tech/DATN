@@ -44,7 +44,7 @@ public class ChatController {
     /** Khách chưa đăng nhập: chỉ hỏi bot, không lưu DB. */
     @PostMapping("/bot")
     public BotHoiResponse botHoi(@RequestBody BotHoiRequest req) {
-        return chatService.botHoi(req.noiDung(), req.lichSu());
+        return chatService.botHoi(req.noiDung(), req.lichSu(), req.hoiThoai());
     }
 
     /* ---------- Nhân viên ---------- */

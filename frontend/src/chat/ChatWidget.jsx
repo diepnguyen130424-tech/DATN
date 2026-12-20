@@ -1,4 +1,5 @@
 import {useCallback, useEffect, useRef, useState} from "react";
+import {anhUrl} from "../CatalogCrud";
 import "./ChatWidget.css";
 
 const API = "http://localhost:8080/api";
@@ -48,6 +49,77 @@ function formatTime(value) {
     return new Date(value).toLocaleTimeString("vi-VN", {hour: "2-digit", minute: "2-digit"});
 }
 
+function formatGia(v) {
+    if (v == null) return "Liên hệ";
+    return new Intl.NumberFormat("vi-VN").format(v) + "₫";
+}
+
+/** **đậm** trong một dòng — dựng bằng React node, không dùng innerHTML nên an toàn với nội dung AI. */
+function renderInline(text, keyPrefix) {
+    return String(text)
+        .split(/(\*\*[^*]+\*\*)/g)
+        .map((part, i) =>
+            part.length > 4 && part.startsWith("**") && part.endsWith("**")
+                ? <strong key={`${keyPrefix}-${i}`}>{part.slice(2, -2)}</strong>
+                : part
+        );
+}
+
+/** Lời nhắn của bot: hỗ trợ xuống dòng, gạch đầu dòng (• / - ) và **đậm**. */
+function RichText({text}) {
+    return String(text || "").split("\n").map((line, i) => {
+        const li = line.match(/^\s*[•*-]\s+(.*)$/);
+        if (li) {
+            return (
+                <div className="fchat-li" key={i}>
+                    <span aria-hidden="true">•</span>
+                    <span>{renderInline(li[1], i)}</span>
+                </div>
+            );
+        }
+        if (!line.trim()) return <div className="fchat-gap" key={i}/>;
+        return <div key={i}>{renderInline(line, i)}</div>;
+    });
+}
+
+/** Thẻ sản phẩm bot gợi ý — bấm để mở trang chi tiết. */
+function ProductCards({items, onOpen}) {
+    if (!items?.length) return null;
+    return (
+        <div className="fchat-products">
+            {items.map((p) => (
+                <button key={p.id} type="button" className="fchat-product-card" onClick={() => onOpen(p)}>
+                    <div className="fchat-product-img">
+                        {p.hinhAnh ? (
+                            <img
+                                src={anhUrl(p.hinhAnh)}
+                                alt={p.ten}
+                                loading="lazy"
+                                onError={(e) => { e.currentTarget.style.display = "none"; }}
+                            />
+                        ) : (
+                            <span>👟</span>
+                        )}
+                    </div>
+                    <div className="fchat-product-info">
+                        <div className="fchat-product-name">{p.ten}</div>
+                        <div className="fchat-product-price">
+                            {p.giaMin != null && p.giaMax != null && Number(p.giaMin) !== Number(p.giaMax)
+                                ? `${formatGia(p.giaMin)} – ${formatGia(p.giaMax)}`
+                                : formatGia(p.giaMin ?? p.giaMax)}
+                        </div>
+                        <div className={`fchat-product-size ${p.ton > 0 ? "" : "out"}`}>
+                            {p.ton > 0
+                                ? (p.sizes?.length > 0 ? `Size: ${p.sizes.slice(0, 7).join(", ")}` : "Còn hàng")
+                                : "Hết hàng"}
+                        </div>
+                    </div>
+                </button>
+            ))}
+        </div>
+    );
+}
+
 function MessengerIcon({size = 30}) {
     return (
         <svg width={size} height={size} viewBox="0 0 36 36" aria-hidden="true">
@@ -63,7 +135,7 @@ function MessengerIcon({size = 30}) {
     );
 }
 
-export default function ChatWidget({taiKhoan, setPage}) {
+export default function ChatWidget({taiKhoan, setPage, xemSanPham}) {
     const khachHangId = taiKhoan?.khachHangId || null;
     const isLoggedIn = Boolean(khachHangId);
 
@@ -165,11 +237,16 @@ export default function ChatWidget({taiKhoan, setPage}) {
                     headers: {"Content-Type": "application/json"},
                     body: JSON.stringify({
                         noiDung: text,
-                        // vài tin gần nhất của khách để bot hiểu ngữ cảnh ("còn size 42 không?")
-                        lichSu: guestMessages.filter((m) => m.nguoiGui === "KHACH").slice(-4).map((m) => m.noiDung),
+                        // các lượt gần nhất của CẢ HAI phía (bỏ lời chào mở đầu) để AI hiểu câu hỏi nối tiếp
+                        // như "còn size 42 không?", "màu đen thì sao?"
+                        hoiThoai: guestMessages
+                            .filter((m) => m.id !== GUEST_GREETING.id)
+                            .slice(-8)
+                            .map((m) => ({nguoiGui: m.nguoiGui === "KHACH" ? "KHACH" : "BOT", noiDung: m.noiDung})),
                     }),
                 });
                 let reply = data?.traLoi || "Xin lỗi, mình chưa trả lời được.";
+                const sanPhams = Array.isArray(data?.sanPhams) ? data.sanPhams : [];
                 let needLogin = false;
                 if (reply.includes("chuyển cuộc trò chuyện cho nhân viên")) {
                     reply = "Để nhắn tin trực tiếp với nhân viên FShop, bạn vui lòng đăng nhập trước nhé 🙏";
@@ -177,7 +254,7 @@ export default function ChatWidget({taiKhoan, setPage}) {
                 }
                 setGuestMessages((old) => [
                     ...old,
-                    {id: `gb-${Date.now()}`, nguoiGui: "BOT", noiDung: reply, ngayGui: new Date().toISOString(), needLogin},
+                    {id: `gb-${Date.now()}`, nguoiGui: "BOT", noiDung: reply, ngayGui: new Date().toISOString(), needLogin, sanPhams},
                 ]);
             }
         } catch (err) {
@@ -212,6 +289,11 @@ export default function ChatWidget({taiKhoan, setPage}) {
 
     const withStaff = isLoggedIn && cheDo === "NHAN_VIEN";
 
+    const openProduct = (p) => {
+        setOpen(false);
+        xemSanPham?.({id: p.id, tenSanPham: p.ten, maSanPham: p.ma, hinhAnh: p.hinhAnh});
+    };
+
     return (
         <div className="fchat-root">
             {open && (
@@ -222,7 +304,7 @@ export default function ChatWidget({taiKhoan, setPage}) {
                             <strong>{withStaff ? "Nhân viên FShop" : "Trợ lý ảo FShop"}</strong>
                             <span>
                                 <i className={withStaff ? "dot wait" : "dot"}/>
-                                {withStaff ? "Đang chờ nhân viên phản hồi" : "Trả lời tự động 24/7"}
+                                {withStaff ? "Đang chờ nhân viên phản hồi" : "Trợ lý AI · trả lời 24/7"}
                             </span>
                         </div>
                         <button type="button" className="fchat-close" onClick={() => setOpen(false)} aria-label="Đóng">
@@ -246,7 +328,12 @@ export default function ChatWidget({taiKhoan, setPage}) {
                                                 {m.nguoiGui === "NHAN_VIEN" ? "Nhân viên" : "Bot FShop"}
                                             </small>
                                         )}
-                                        <div className="fchat-bubble">{m.noiDung}</div>
+                                        <div className="fchat-bubble">
+                                            {mine ? m.noiDung : <RichText text={m.noiDung}/>}
+                                        </div>
+                                        {!mine && m.sanPhams?.length > 0 && (
+                                            <ProductCards items={m.sanPhams} onOpen={openProduct}/>
+                                        )}
                                         {m.needLogin && (
                                             <button
                                                 type="button"

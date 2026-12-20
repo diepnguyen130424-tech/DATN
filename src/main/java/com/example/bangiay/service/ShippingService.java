@@ -38,7 +38,17 @@ public class ShippingService {
 
     private final RestClient http;
     private final GhnClient ghn;
-    private final Map<String, ShipQuote> cache = new ConcurrentHashMap<>();
+    // Chỉ cache kết quả TÍNH ĐƯỢC (có hạn dùng). Phí mặc định/dự phòng KHÔNG được cache,
+    // nếu không một lần Nominatim/GHN lỗi tạm thời sẽ làm địa chỉ đó dính phí 30.000đ tới khi restart.
+    private record CachedQuote(ShipQuote quote, long expireAt) {}
+    private static final long CACHE_TTL_MS = 6L * 60 * 60 * 1000;
+    private static final int CACHE_MAX = 500;
+    private final Map<String, CachedQuote> cache = new ConcurrentHashMap<>();
+
+    private void luuCache(String key, ShipQuote q) {
+        if (cache.size() >= CACHE_MAX) cache.clear();
+        cache.put(key, new CachedQuote(q, System.currentTimeMillis() + CACHE_TTL_MS));
+    }
 
     public ShippingService(GhnClient ghn) {
         this.ghn = ghn;
@@ -70,8 +80,11 @@ public class ShippingService {
             return macDinh("Chưa nhập địa chỉ nhận hàng.");
         }
         String key = diaChi.trim().toLowerCase().replaceAll("\\s+", " ") + "|" + Math.max(1, soLuong);
-        ShipQuote cached = cache.get(key);
-        if (cached != null) return cached;
+        CachedQuote cached = cache.get(key);
+        if (cached != null) {
+            if (System.currentTimeMillis() < cached.expireAt()) return cached.quote();
+            cache.remove(key);
+        }
 
         if (!ghn.isReady()) {
             System.err.println("ℹ️ Ship: GHN chưa sẵn sàng (thiếu GHN_TOKEN/ghn.shop-id hoặc ghn.enabled=false) → tính theo km");
@@ -87,7 +100,7 @@ public class ShippingService {
                 if (q.isPresent()) {
                     ShipQuote quoteGhn = new ShipQuote(true, null, q.get().phi(), "GHN", q.get().diaChiChuan(),
                             "Phí theo bảng giá Giao Hàng Nhanh");
-                    cache.put(key, quoteGhn);
+                    luuCache(key, quoteGhn);
                     return quoteGhn;
                 }
             }
@@ -98,10 +111,8 @@ public class ShippingService {
             String tenTimThay = geocode(diaChi.trim(), toaDo);
             if (tenTimThay == null) {
                 System.err.println("⚠️ Ship: không định vị được địa chỉ '" + diaChi + "' → dùng phí mặc định");
-                ShipQuote fallback = macDinh("Không định vị được địa chỉ, tạm tính phí mặc định.");
-                // Cache cả kết quả dự phòng để lần đặt hàng không lặp lại geocode chậm.
-                cache.put(key, fallback);
-                return fallback;
+                // Không cache phí mặc định: lần sau (hoặc khi GHN/OSM hết lỗi) sẽ tính lại cho đúng.
+                return macDinh("Không định vị được địa chỉ, tạm tính phí mặc định.");
             }
             double km;
             String nguon = "OSRM";
@@ -116,11 +127,9 @@ public class ShippingService {
             quote = new ShipQuote(true, km, phiTheoKm(km), nguon, tenTimThay, null);
         } catch (Exception e) {
             System.err.println("⚠️ Tính phí ship lỗi: " + e.getMessage());
-            ShipQuote fallback = macDinh("Không tính được khoảng cách, tạm tính phí mặc định.");
-            cache.put(key, fallback);
-            return fallback;
+            return macDinh("Không tính được khoảng cách, tạm tính phí mặc định.");
         }
-        cache.put(key, quote); // chỉ cache kết quả thành công
+        luuCache(key, quote); // chỉ cache kết quả thành công
         return quote;
     }
 
@@ -162,7 +171,8 @@ public class ShippingService {
                     + URLEncoder.encode(q, StandardCharsets.UTF_8);
             List<Map<String, Object>> res;
             try {
-                res = http.get().uri(url).retrieve().body(LIST_OF_MAP);
+                // URI.create: URL đã được encode sẵn, tránh RestClient encode lần 2 (làm %C3%A0 thành %25C3%25A0 → Nominatim không tìm thấy gì)
+                res = http.get().uri(java.net.URI.create(url)).retrieve().body(LIST_OF_MAP);
             } catch (Exception e) {
                 // Một lần gọi lỗi (timeout/429...) không được làm hỏng cả quá trình: thử tiếp chuỗi địa chỉ ngắn hơn
                 System.err.println("⚠️ Nominatim lỗi với '" + q + "': " + e.getMessage());
@@ -184,7 +194,7 @@ public class ShippingService {
             String url = String.format(java.util.Locale.US,
                     "https://router.project-osrm.org/route/v1/driving/%f,%f;%f,%f?overview=false",
                     shopLng, shopLat, lng, lat);
-            Map<String, Object> res = http.get().uri(url).retrieve().body(MAP);
+            Map<String, Object> res = http.get().uri(java.net.URI.create(url)).retrieve().body(MAP);
             if (res == null || !"Ok".equals(res.get("code"))) return null;
             List<Map<String, Object>> routes = (List<Map<String, Object>>) res.get("routes");
             if (routes == null || routes.isEmpty()) return null;

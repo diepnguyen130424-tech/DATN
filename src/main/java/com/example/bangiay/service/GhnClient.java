@@ -29,7 +29,7 @@ public class GhnClient {
     private static final Duration TTL = Duration.ofHours(24);
 
     @Value("${ghn.enabled:false}") private boolean enabled;
-    @Value("${ghn.base-url:https://dev-online-gateway.ghn.vn/shiip/public-api}") private String baseUrl;
+    @Value("${ghn.base-url:https://dev-online-gateway.ghn.vn/shiip/public-api}") private volatile String baseUrl;
     @Value("${ghn.token:}") private String token;
     @Value("${ghn.shop-id:0}") private long shopId;
 
@@ -59,7 +59,7 @@ public class GhnClient {
     public GhnClient() {
         SimpleClientHttpRequestFactory f = new SimpleClientHttpRequestFactory();
         f.setConnectTimeout(4000);
-        f.setReadTimeout(8000);
+        f.setReadTimeout(20000);
         this.http = RestClient.builder().requestFactory(f).build();
     }
 
@@ -73,6 +73,11 @@ public class GhnClient {
      */
     @SuppressWarnings("unchecked")
     public Optional<Quote> baoPhi(String tinh, String xa, String diaChiDayDu, int soLuong) {
+        return baoPhi(tinh, xa, diaChiDayDu, soLuong, true);
+    }
+
+    @SuppressWarnings("unchecked")
+    private Optional<Quote> baoPhi(String tinh, String xa, String diaChiDayDu, int soLuong, boolean thuLaiCongKhac) {
         if (!isReady()) return Optional.empty();
         try {
             Map<String, Object> p = GhnNames.timKhop(danhSachTinh(), tinh);
@@ -116,7 +121,7 @@ public class GhnClient {
             body.put("to_phone", previewPhone);
             body.put("to_address", tenXa + ", " + tenTinh);   // không gửi số nhà khi chỉ báo phí
             body.put("to_ward_name", tenXa);
-            body.put("to_district_name", "");               // mô hình mới không có cấp quận/huyện
+            body.put("to_district_name", "");               // mô hình mới không có cấp quận/huyện (GHN vẫn cần có key này)
             body.put("to_province_name", tenTinh);
             body.put("is_new_to_address", true);
             body.put("weight", tongGram);
@@ -154,6 +159,17 @@ public class GhnClient {
             return Optional.of(quote);
         } catch (org.springframework.web.client.RestClientResponseException e) {
             System.err.println("⚠️ GHN báo phí lỗi HTTP " + e.getStatusCode() + ": " + e.getResponseBodyAsString());
+            int code = e.getStatusCode().value();
+            if (thuLaiCongKhac && (code == 401 || code == 403)) {
+                // Token dev chỉ chạy ở cổng dev, token thật chỉ chạy ở cổng thật → tự thử cổng còn lại
+                String alt = baseUrl.contains("dev-online-gateway")
+                        ? "https://online-gateway.ghn.vn/shiip/public-api"
+                        : "https://dev-online-gateway.ghn.vn/shiip/public-api";
+                System.err.println("ℹ️ GHN: token bị từ chối ở " + baseUrl + " → thử " + alt);
+                baseUrl = alt;
+                provinces = null; provincesAt = Instant.EPOCH; wards.clear(); quotes.clear();
+                return baoPhi(tinh, xa, diaChiDayDu, soLuong, false);
+            }
             return Optional.empty();
         } catch (Exception e) {
             System.err.println("⚠️ GHN báo phí lỗi: " + e);

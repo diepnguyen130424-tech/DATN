@@ -353,3 +353,76 @@
 
 /* Đẩy thông báo toast của trang bán hàng lên trên nút chat */
 .toast { bottom: 100px !important; }
+
+/* ---------- nội dung tin nhắn của bot ---------- */
+.fchat-row:not(.mine) .fchat-bubble { white-space: normal; }
+.fchat-bubble strong { font-weight: 700; }
+.fchat-li { display: flex; gap: 6px; padding-left: 2px; }
+.fchat-li > span:first-child { color: var(--fchat-brand); flex: none; }
+.fchat-gap { height: 6px; }
+
+/* ---------- thẻ sản phẩm bot gợi ý ---------- */
+.fchat-products {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 6px 0 2px;
+    width: 100%;
+    min-width: 230px;
+}
+
+.fchat-product-card {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    padding: 8px 10px;
+    border: 1px solid #ececf0;
+    border-radius: 12px;
+    background: #fff;
+    cursor: pointer;
+    text-align: left;
+    font: inherit;
+    transition: box-shadow .15s ease, transform .15s ease, border-color .15s ease;
+}
+
+.fchat-product-card:hover {
+    border-color: var(--fchat-brand);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, .1);
+    transform: translateY(-1px);
+}
+
+.fchat-product-card:focus-visible {
+    outline: 2px solid #1d1d1f;
+    outline-offset: 2px;
+}
+
+.fchat-product-img {
+    width: 56px;
+    height: 56px;
+    border-radius: 8px;
+    background: #f1f1f4;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    flex: none;
+    font-size: 22px;
+}
+
+.fchat-product-img img { width: 100%; height: 100%; object-fit: cover; }
+
+.fchat-product-info { min-width: 0; flex: 1; }
+
+.fchat-product-name {
+    font-size: 13px;
+    font-weight: 600;
+    color: #1d1d1f;
+    line-height: 1.3;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.fchat-product-price { font-size: 13px; font-weight: 700; color: var(--fchat-brand); margin-top: 2px; }
+.fchat-product-size { font-size: 11px; color: #6b6b74; margin-top: 1px; }
+.fchat-product-size.out { color: #b42318; font-weight: 600; }

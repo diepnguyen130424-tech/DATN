@@ -93,7 +93,7 @@ html { scrollbar-width: thin; scrollbar-color: var(--fx-red) #14151a; }
 
 .fx-header-in {
   display: flex; align-items: center; gap: 22px;
-  width: min(1400px, calc(100% - 48px)); height: 68px; margin: 0 auto;
+  width: min(1760px, calc(100% - 48px)); height: 68px; margin: 0 auto;
 }
 
 /* Logo */
@@ -132,13 +132,13 @@ html { scrollbar-width: thin; scrollbar-color: var(--fx-red) #14151a; }
 /* Search */
 .fx-search {
   display: flex; align-items: center; gap: 8px; margin: 0 0 0 auto;
-  flex: 0 1 270px; min-width: 0; height: 42px; padding: 0 5px 0 14px;
+  flex: 1 1 360px; min-width: 240px; max-width: 560px; height: 42px; padding: 0 5px 0 14px;
   background: rgba(255, 255, 255, 0.09); border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 999px; color: rgba(255, 255, 255, 0.7);
   transition: flex-basis 0.45s var(--fx-ease), background 0.3s, border-color 0.3s, box-shadow 0.3s;
 }
 .fx-search:focus-within {
-  flex-basis: 380px; background: rgba(255, 255, 255, 0.15); color: #fff;
+  background: rgba(255, 255, 255, 0.15); color: #fff;
   border-color: var(--fx-red); box-shadow: 0 0 0 4px rgba(255, 45, 61, 0.22);
 }
 .fx-search svg { flex: none; }
@@ -711,6 +711,10 @@ html { scrollbar-width: thin; scrollbar-color: var(--fx-red) #14151a; }
 /* =====================================================================
    RESPONSIVE
    ===================================================================== */
+@media (max-width: 1560px) {
+  /* màn vừa/nhỏ: ẩn chữ dưới icon để thanh tìm kiếm không bị bóp ngắn */
+  .fx-act-txt { display: none; }
+}
 @media (max-width: 1180px) {
   .fx-act-txt { display: none; }
   .fx-footer-grid { grid-template-columns: 1.4fr 1fr 1fr; }
@@ -719,7 +723,7 @@ html { scrollbar-width: thin; scrollbar-color: var(--fx-red) #14151a; }
 }
 @media (max-width: 960px) {
   .fx-header-in { flex-wrap: wrap; height: auto; gap: 10px 14px; padding: 10px 0; }
-  .fx-search { order: 2; flex: 1 1 200px; margin-left: 0; }
+  .fx-search { order: 2; flex: 1 1 200px; margin-left: 0; max-width: none; }
   .fx-actions { order: 1; margin-left: auto; }
   .fx-nav { order: 3; width: 100%; overflow-x: auto; scrollbar-width: none; }
   .fx-nav::-webkit-scrollbar { display: none; }

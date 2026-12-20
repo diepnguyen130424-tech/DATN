@@ -36,4 +36,8 @@ public class ChatTinNhan {
 
     @Column(name = "ngay_gui", nullable = false)
     private LocalDateTime ngayGui;
+
+    /** Id các sản phẩm bot gợi ý kèm tin nhắn, ngăn cách bằng dấu phẩy (vd "12,7"); null nếu không có. */
+    @Column(name = "san_pham_ids", length = 200)
+    private String sanPhamIds;
 }
