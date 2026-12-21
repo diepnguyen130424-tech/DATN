@@ -7,7 +7,6 @@ import "./CartV2.css";
 import "./CategoryNav.css";
 import "./Premium.css";
 import { useSiteFx, FxChrome, CountUp, Ic, bayVaoGio } from "./fx";
-import AITryOn from "./ai/AITryOn";
 // Tách code: trang quản trị / nhân viên / hoàn hàng / đăng nhập... chỉ tải khi người dùng thật sự vào.
 // (Trước đây toàn bộ ~28.000 dòng code nằm trong 1 file JS duy nhất, khách xem hàng cũng phải tải cả phần admin.)
 const AdminDashboard = lazy(() => import("./AdminDashboard"));
@@ -2463,7 +2462,6 @@ function ProductDetail({ sanPham, themVaoGio, setPage, khuyenMaiActive = null, s
     const [qtyError, setQtyError] = useState("");
     const [showAIDoSize, setShowAIDoSize] = useState(false);
     const [showSizeGuide, setShowSizeGuide] = useState(false);
-    const [showAITryOn, setShowAITryOn] = useState(false);
     const [anh, setAnh] = useState(layAnhTheoMau(sanPham, laMauDuocPhep(firstVariant?.mauSac?.tenMau) ? firstVariant.mauSac.tenMau : ""));
     const [tabMoTa, setTabMoTa] = useState("mota"); // mota | thongtin | danhgia
     useEffect(() => {
@@ -2795,24 +2793,6 @@ function ProductDetail({ sanPham, themVaoGio, setPage, khuyenMaiActive = null, s
                                         onClick={() => handleAddToCart(false)}>
                                     {isSoldOut ? (isNgungHoatDong ? "Ngừng bán" : "Hết hàng") : "🛒 Thêm vào giỏ"}
                                 </button>
-                                <button
-                                    type="button"
-                                    className="detail-tryon"
-                                    onClick={() => setShowAITryOn(true)}
-                                    style={{
-                                        marginTop: 10,
-                                        width: "100%",
-                                        padding: "12px 16px",
-                                        borderRadius: 10,
-                                        border: "1px solid #ed1c24",
-                                        background: "#fff5f5",
-                                        color: "#ed1c24",
-                                        fontWeight: 700,
-                                        cursor: "pointer",
-                                    }}
-                                >
-                                    ✨ Thử giày bằng AI
-                                </button>
                                 <button type="button" className="detail-buy"
                                         disabled={isSoldOut}
                                         style={isSoldOut ? { background: "#ccc", cursor: "not-allowed", color: "#666", border: "1px solid #ccc" } : {}}
@@ -2851,14 +2831,6 @@ function ProductDetail({ sanPham, themVaoGio, setPage, khuyenMaiActive = null, s
                         onClose={() => setShowAIDoSize(false)}
                     />
                 </Suspense>
-            )}
-            {showAITryOn && (
-                <AITryOn
-                    productId={sanPham.id}
-                    productName={sanPham.tenSanPham}
-                    productImage={anh || sanPham.hinhAnh}
-                    onClose={() => setShowAITryOn(false)}
-                />
             )}
             {showSizeGuide && <SizeGuideModal onClose={() => setShowSizeGuide(false)} />}
         </>
